@@ -1,0 +1,1022 @@
+#!/usr/bin/env python3
+"""
+KÜPÜR - Zero-dependency RSS / Atom / RDF / YouTube feed aggregator,
+automatic og:image photo enricher, Turkish translator, and article extractor.
+Pure Python 3.10+ standard library (Windows, Linux, GitHub Actions).
+"""
+
+from __future__ import annotations
+
+import concurrent.futures
+import datetime
+import email.utils
+import hashlib
+import html
+import json
+import re
+import ssl
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36 KupurReader/2.0"
+)
+
+ROOT_DIR = Path(__file__).resolve().parent
+IMAGE_CACHE_PATH = ROOT_DIR / ".cache_images.json"
+TR_CACHE_PATH = ROOT_DIR / ".cache_translations.json"
+
+DEFAULT_TIMEOUT = 12
+MAX_ITEMS_PER_SOURCE = 25
+
+
+def _make_ssl_context(verify: bool = True) -> ssl.SSLContext:
+    if verify:
+        return ssl.create_default_context()
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def fetch_url(
+    url: str,
+    timeout: int = DEFAULT_TIMEOUT,
+    max_bytes: int = 5 * 1024 * 1024,
+    extra_headers: dict[str, str] | None = None,
+) -> tuple[bytes, str, str]:
+    """Fetch URL bytes, returning (body, content_type, final_url)."""
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": (
+            "application/rss+xml, application/atom+xml, application/xml, "
+            "text/xml, text/html;q=0.9, */*;q=0.8"
+        ),
+        "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=_make_ssl_context(True)) as resp:
+            data = resp.read(max_bytes)
+            ctype = resp.headers.get("Content-Type", "")
+            return data, ctype, resp.geturl()
+    except (ssl.SSLError, urllib.error.URLError) as exc:
+        if isinstance(exc, urllib.error.URLError) and not isinstance(exc.reason, ssl.SSLError):
+            raise
+        with urllib.request.urlopen(req, timeout=timeout, context=_make_ssl_context(False)) as resp:
+            data = resp.read(max_bytes)
+            ctype = resp.headers.get("Content-Type", "")
+            return data, ctype, resp.geturl()
+
+
+def decode_bytes(raw: bytes, content_type: str = "") -> str:
+    m = re.search(r"charset=([^\s;]+)", content_type, re.IGNORECASE)
+    encodings = []
+    if m:
+        encodings.append(m.group(1).strip("\"'"))
+    head = raw[:256].decode("ascii", errors="ignore")
+    xm = re.search(r'encoding=["\']([^"\']+)["\']', head, re.IGNORECASE)
+    if xm:
+        encodings.append(xm.group(1))
+    encodings.extend(["utf-8-sig", "utf-8", "windows-1254", "iso-8859-9", "latin-1"])
+    for enc in encodings:
+        try:
+            return raw.decode(enc)
+        except Exception:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def strip_html(text: str) -> str:
+    if not text:
+        return ""
+    text = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"</(p|div|li|h[1-6]|blockquote)>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n\n", text)
+    text = re.sub(r"\s*The post\b.*?appeared first on\b.*?(?:\.|$)", "", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"\s*Devamını oku\s*[\.…]*$", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*\[\s*…\s*\]\s*$", "…", text)
+    return text.strip()
+
+
+def upgrade_image_url(url: str) -> str:
+    """Upgrade known low-resolution RSS thumbnail URLs to high-resolution CDN variants."""
+    if not url:
+        return ""
+    u = url.strip()
+    # Artı Gerçek / Turkish CMS rcman tiny thumbs (150x84 -> 1280x720)
+    u = re.sub(r"/rcman/Cw\d{2,3}h\d{2,3}[^/]*/", "/rcman/Cw1280h720q95gc/", u)
+    # Gazete Oksijen & Halk TV tiny thumbs (/2/150/84/ -> /2/1280/720/)
+    u = re.sub(r"/2/(?:150|200|240|300|320)/(?:84|112|135|169|180)/", "/2/1280/720/", u)
+    # BBC World & BBC Türkçe (240px -> 976px HD)
+    if "ichef.bbci.co.uk/" in u:
+        u = re.sub(r"/(?:240|320|480)/", "/976/", u)
+    # Democracy Now! (w320 -> full_hd 1920x1080)
+    if "democracynow.org/images/" in u:
+        u = re.sub(r"/w(?:160|240|320|480)/", "/full_hd/", u)
+    # The Guardian (width=140/460/700 -> width=1200)
+    if "i.guim.co.uk/" in u:
+        u = re.sub(r"width=\d+", "width=1200", u)
+    # YouTube thumbnails (hqdefault 480x360 letterboxed -> maxresdefault 1280x720 HD)
+    if "ytimg.com/vi/" in u:
+        u = re.sub(r"/(?:hqdefault|mqdefault|default)\.jpg", "/maxresdefault.jpg", u)
+    # WordPress small crop suffixes (-300x200.jpg -> .jpg)
+    if "/wp-content/uploads/" in u:
+        u = re.sub(r"-(?:150|200|240|300|320|360|400|480)x\d+(\.(?:jpe?g|png|webp))(?=$|\?)", r"\1", u, flags=re.IGNORECASE)
+    return u
+
+
+def _is_low_res_image_url(url: str) -> bool:
+    if not url:
+        return True
+    low = url.lower()
+    return any(
+        tok in low
+        for tok in (
+            "/styles/480x270/",
+            "/styles/300x",
+            "/cw150h",
+            "/2/150/84/",
+            "/240/",
+            "/w320/",
+            "150x150",
+            "300x200",
+            "300x169",
+        )
+    )
+
+
+def _is_valid_photo_url(url: str) -> bool:
+    if not url or url.startswith("data:"):
+        return False
+    low = url.lower()
+    if any(
+        bad in low
+        for bad in (
+            "pixel",
+            "tracker",
+            "1x1",
+            "spacer",
+            "avatar",
+            "emoji",
+            "gravatar",
+            "s.w.org",
+            "favicon",
+            "apple-touch-icon",
+            "sprite",
+            ".svg",
+        )
+    ):
+        return False
+    return url.startswith(("http://", "https://"))
+
+
+def extract_first_image_from_html(markup: str, base_url: str = "") -> str:
+    if not markup:
+        return ""
+    for m in re.finditer(
+        r'<img[^>]+(?:src|data-src|data-lazy-src|data-original)=["\']([^"\']+)["\']',
+        markup,
+        re.IGNORECASE,
+    ):
+        src = html.unescape(m.group(1).strip())
+        if base_url and src.startswith("/"):
+            src = urllib.parse.urljoin(base_url, src)
+        if _is_valid_photo_url(src):
+            return src
+    return ""
+
+
+def extract_og_image_from_head(head_html: str, base_url: str) -> str:
+    """Extract og:image / twitter:image / image_src from HTML head markup."""
+    patterns = (
+        r'<meta[^>]+(?:property|name)=["\'](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)["\'][^>]+content=["\']([^"\']+)["\']',
+        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)["\']',
+        r'<link[^>]+rel=["\']image_src["\'][^>]+href=["\']([^"\']+)["\']',
+    )
+    for pat in patterns:
+        m = re.search(pat, head_html, re.IGNORECASE)
+        if m:
+            url = html.unescape(m.group(1).strip())
+            if url.startswith("//"):
+                url = "https:" + url
+            elif url.startswith("/"):
+                url = urllib.parse.urljoin(base_url, url)
+            if _is_valid_photo_url(url):
+                return url
+    return ""
+
+
+def parse_date_to_iso(date_str: str) -> tuple[str, float]:
+    if not date_str:
+        return "", 0.0
+    s = date_str.strip()
+
+    try:
+        dt = email.utils.parsedate_to_datetime(s)
+        if dt is not None:
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=datetime.timezone.utc)
+            dt_utc = dt.astimezone(datetime.timezone.utc)
+            return dt_utc.isoformat().replace("+00:00", "Z"), dt_utc.timestamp()
+    except Exception:
+        pass
+
+    iso_try = s.replace("Z", "+00:00")
+    try:
+        dt = datetime.datetime.fromisoformat(iso_try)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        dt_utc = dt.astimezone(datetime.timezone.utc)
+        return dt_utc.isoformat().replace("+00:00", "Z"), dt_utc.timestamp()
+    except Exception:
+        pass
+
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d",
+        "%d.%m.%Y %H:%M:%S",
+        "%d.%m.%Y %H:%M",
+        "%d.%m.%Y",
+        "%d/%m/%Y %H:%M",
+    ):
+        try:
+            dt = datetime.datetime.strptime(s[:19], fmt).replace(tzinfo=datetime.timezone.utc)
+            return dt.isoformat().replace("+00:00", "Z"), dt.timestamp()
+        except Exception:
+            continue
+
+    return "", 0.0
+
+
+def _local_name(tag: str) -> str:
+    if "}" in tag:
+        return tag.rsplit("}", 1)[1].lower()
+    return tag.lower()
+
+
+def _child_text(elem: ET.Element, *names: str) -> str:
+    wanted = {n.lower() for n in names}
+    for child in elem:
+        if _local_name(child.tag) in wanted:
+            txt = "".join(child.itertext()).strip()
+            if txt:
+                return txt
+    return ""
+
+
+def _extract_media_image(elem: ET.Element, base_url: str = "") -> str:
+    best_url = ""
+    best_width = -1
+    for child in elem.iter():
+        lname = _local_name(child.tag)
+        if lname in ("content", "thumbnail", "enclosure"):
+            url = (child.attrib.get("url") or child.attrib.get("href") or "").strip()
+            mtype = child.attrib.get("type", "").lower()
+            medium = child.attrib.get("medium", "").lower()
+            if url and (
+                lname == "thumbnail"
+                or "image" in mtype
+                or medium == "image"
+                or re.search(r"\.(jpe?g|png|webp)(\?|$)", url, re.IGNORECASE)
+            ):
+                if base_url and url.startswith("/"):
+                    url = urllib.parse.urljoin(base_url, url)
+                url = html.unescape(url)
+                if _is_valid_photo_url(url):
+                    try:
+                        w = int(child.attrib.get("width", "0") or "0")
+                    except ValueError:
+                        w = 0
+                    if w > best_width or not best_url:
+                        best_width = w
+                        best_url = url
+        elif lname == "image":
+            txt = (child.text or "").strip()
+            if _is_valid_photo_url(txt) and not best_url:
+                best_url = txt
+            for sub in child:
+                if _local_name(sub.tag) == "url" and sub.text and _is_valid_photo_url(sub.text.strip()) and not best_url:
+                    best_url = sub.text.strip()
+    return best_url
+
+
+def _clean_xml(xml_text: str) -> str:
+    idx = xml_text.find("<")
+    if idx > 0:
+        xml_text = xml_text[idx:]
+    xml_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", xml_text)
+    xml_text = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", "&amp;", xml_text)
+    return xml_text
+
+
+def _extract_tag_regex(block: str, tag: str) -> str:
+    m = re.search(rf"<{tag}(?:\s[^>]*)?>(.*?)</{tag}>", block, re.IGNORECASE | re.DOTALL)
+    if not m:
+        return ""
+    val = m.group(1).strip()
+    if val.startswith("<![CDATA[") and val.endswith("]]>"):
+        val = val[9:-3]
+    return val.strip()
+
+
+def _parse_feed_fallback_regex(xml_text: str, source: dict[str, Any]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    site_url = source.get("siteUrl", "") or source.get("url", "")
+    for m in re.finditer(r"<item\b[^>]*>(.*?)</item>", xml_text, re.IGNORECASE | re.DOTALL):
+        if len(items) >= MAX_ITEMS_PER_SOURCE:
+            break
+        block = m.group(1)
+        title = strip_html(_extract_tag_regex(block, "title"))
+        link = strip_html(_extract_tag_regex(block, "link"))
+        if not link:
+            guid = strip_html(_extract_tag_regex(block, "guid"))
+            if guid.startswith("http"):
+                link = guid
+        if not title or not link:
+            continue
+        desc_raw = _extract_tag_regex(block, "description")
+        enc_raw = _extract_tag_regex(block, "content:encoded")
+        best_html = enc_raw if len(enc_raw) > len(desc_raw) else desc_raw
+        summary_full = strip_html(desc_raw or enc_raw)
+        summary = summary_full[:280].rsplit(" ", 1)[0] + ("…" if len(summary_full) > 280 else "") if len(summary_full) > 280 else summary_full
+        body_text = strip_html(enc_raw) if len(strip_html(enc_raw)) > len(summary_full) else summary_full
+        pub_raw = _extract_tag_regex(block, "pubDate") or _extract_tag_regex(block, "dc:date")
+        published_at, ts = parse_date_to_iso(pub_raw)
+        author = strip_html(_extract_tag_regex(block, "dc:creator") or _extract_tag_regex(block, "author"))[:80]
+
+        image = ""
+        em = re.search(r'<(?:media:content|media:thumbnail|enclosure)\b[^>]*url=["\']([^"\']+)["\']', block, re.IGNORECASE)
+        if em:
+            cand = html.unescape(em.group(1).strip())
+            if _is_valid_photo_url(cand):
+                image = cand
+        if not image:
+            image = extract_first_image_from_html(best_html, site_url)
+
+        item_id = hashlib.sha1(f"{source['id']}:{link}".encode("utf-8")).hexdigest()[:14]
+        items.append(
+            {
+                "id": item_id,
+                "title": title,
+                "link": link,
+                "summary": summary,
+                "content": body_text[:4000] if len(body_text) > len(summary) + 40 else "",
+                "image": image,
+                "publishedAt": published_at,
+                "timestamp": ts,
+                "author": author,
+                "categories": [],
+                "sourceId": source["id"],
+                "sourceName": source.get("shortName") or source["name"],
+                "sourceFullName": source["name"],
+                "sourceTag": source.get("tag", ""),
+                "tab": source["tab"],
+                "lang": source.get("lang", "tr"),
+            }
+        )
+    return items
+
+
+def _youtube_thumb_from_link(link: str) -> str:
+    if "youtube.com/watch?v=" in link:
+        vid = link.split("watch?v=", 1)[1].split("&", 1)[0]
+        if vid:
+            return f"https://i.ytimg.com/vi/{vid}/maxresdefault.jpg"
+    if "youtube.com/shorts/" in link:
+        vid = link.split("/shorts/", 1)[1].split("?", 1)[0].split("/", 1)[0]
+        if vid:
+            return f"https://i.ytimg.com/vi/{vid}/maxresdefault.jpg"
+    return ""
+
+
+def parse_feed_xml(xml_text: str, source: dict[str, Any]) -> list[dict[str, Any]]:
+    cleaned = _clean_xml(xml_text)
+    try:
+        root = ET.fromstring(cleaned)
+    except ET.ParseError:
+        return _parse_feed_fallback_regex(cleaned, source)
+
+    root_name = _local_name(root.tag)
+    entries: list[ET.Element] = []
+    if root_name == "rss":
+        channel = next((ch for ch in root if _local_name(ch.tag) == "channel"), None)
+        if channel is not None:
+            entries = [c for c in channel if _local_name(c.tag) == "item"]
+    elif root_name == "feed":
+        entries = [c for c in root if _local_name(c.tag) == "entry"]
+    elif root_name == "rdf":
+        entries = [c for c in root if _local_name(c.tag) == "item"]
+    else:
+        entries = [e for e in root.iter() if _local_name(e.tag) in ("item", "entry")]
+
+    items: list[dict[str, Any]] = []
+    site_url = source.get("siteUrl", "") or source.get("url", "")
+    is_gnews = "news.google.com/rss" in (source.get("url", "") or "")
+
+    for entry in entries[:MAX_ITEMS_PER_SOURCE]:
+        title = strip_html(_child_text(entry, "title"))
+        if not title:
+            continue
+
+        link = ""
+        for ch in entry:
+            if _local_name(ch.tag) == "link":
+                href = ch.attrib.get("href", "").strip()
+                rel = ch.attrib.get("rel", "alternate").lower()
+                if href and rel in ("alternate", ""):
+                    link = href
+                    break
+                elif ch.text and ch.text.strip():
+                    link = ch.text.strip()
+                    break
+        if not link:
+            guid = _child_text(entry, "guid", "id")
+            if guid.startswith("http"):
+                link = guid
+        if not link:
+            continue
+
+        content_encoded = _child_text(entry, "encoded", "content")
+        description_raw = _child_text(entry, "description", "summary")
+        best_html = content_encoded if len(content_encoded) > len(description_raw) else description_raw
+        summary_full = strip_html(description_raw or content_encoded)
+
+        if is_gnews:
+            origin_pub = _child_text(entry, "source")
+            if origin_pub and title.endswith(f" - {origin_pub}"):
+                title = title[: -len(f" - {origin_pub}")].strip()
+            if origin_pub:
+                summary_full = (
+                    f"{origin_pub} üzerinden basın yansıması."
+                    if (not summary_full or summary_full.lower().startswith(title[:25].lower()))
+                    else summary_full
+                )
+
+        summary = (
+            summary_full[:280].rsplit(" ", 1)[0] + ("…" if len(summary_full) > 280 else "")
+            if len(summary_full) > 280
+            else summary_full
+        )
+        body_text = strip_html(content_encoded) if len(strip_html(content_encoded)) > len(summary_full) else summary_full
+
+        raw_date = _child_text(entry, "pubdate", "published", "updated", "date")
+        published_at, ts = parse_date_to_iso(raw_date)
+
+        author = strip_html(_child_text(entry, "creator", "author", "source"))[:80]
+
+        image = _extract_media_image(entry, site_url)
+        if not image:
+            image = extract_first_image_from_html(best_html, site_url)
+        if not image and description_raw != best_html:
+            image = extract_first_image_from_html(description_raw, site_url)
+        if not image:
+            image = _youtube_thumb_from_link(link)
+        image = upgrade_image_url(image)
+
+        cats = []
+        for ch in entry:
+            if _local_name(ch.tag) == "category":
+                c = (ch.attrib.get("term") or ch.text or "").strip()
+                if c and c not in cats and len(c) < 35:
+                    cats.append(c)
+
+        item_id = hashlib.sha1(f"{source['id']}:{link}".encode("utf-8")).hexdigest()[:14]
+        items.append(
+            {
+                "id": item_id,
+                "title": title,
+                "link": link,
+                "summary": summary,
+                "content": body_text[:4000] if len(body_text) > len(summary) + 40 else "",
+                "image": image,
+                "publishedAt": published_at,
+                "timestamp": ts,
+                "author": author,
+                "categories": cats[:3],
+                "sourceId": source["id"],
+                "sourceName": source.get("shortName") or source["name"],
+                "sourceFullName": source["name"],
+                "sourceTag": source.get("tag", ""),
+                "tab": source["tab"],
+                "lang": source.get("lang", "tr"),
+            }
+        )
+
+    return items
+
+
+def resolve_youtube_feed_url(handle: str) -> str:
+    clean = handle.lstrip("@")
+    page_url = f"https://www.youtube.com/@{clean}"
+    try:
+        raw, ctype, _ = fetch_url(page_url, timeout=10)
+        text = decode_bytes(raw, ctype)
+        for pat in (
+            r'"channelId":"(UC[a-zA-Z0-9_-]{22})"',
+            r'"externalId":"(UC[a-zA-Z0-9_-]{22})"',
+            r"channel_id=(UC[a-zA-Z0-9_-]{22})",
+        ):
+            m = re.search(pat, text)
+            if m:
+                return f"https://www.youtube.com/feeds/videos.xml?channel_id={m.group(1)}"
+    except Exception:
+        pass
+    return ""
+
+
+def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    urls_to_try = [source["url"]] + list(source.get("fallbackUrls") or [])
+    items: list[dict[str, Any]] = []
+    used_url = source["url"]
+    last_error = ""
+
+    for u in urls_to_try:
+        if not u:
+            continue
+        try:
+            raw, ctype, final_url = fetch_url(u)
+            xml_text = decode_bytes(raw, ctype)
+            parsed = parse_feed_xml(xml_text, {**source, "url": u})
+            if parsed:
+                items = parsed
+                used_url = final_url
+                last_error = ""
+                break
+            else:
+                last_error = "Akış boş döndü"
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {str(exc)[:110]}"
+
+    # Supplementary YouTube feed (either direct channel ID or @handle)
+    yt_rss = ""
+    if source.get("youtubeChannelId"):
+        yt_rss = f"https://www.youtube.com/feeds/videos.xml?channel_id={source['youtubeChannelId']}"
+    elif source.get("youtubeHandle"):
+        yt_rss = resolve_youtube_feed_url(source["youtubeHandle"])
+
+    if yt_rss and yt_rss != source.get("url"):
+        try:
+            raw, ctype, _ = fetch_url(yt_rss, timeout=10)
+            yt_xml = decode_bytes(raw, ctype)
+            yt_items = parse_feed_xml(yt_xml, {**source, "url": yt_rss, "tag": "YouTube"})
+            for it in yt_items:
+                if not it["image"]:
+                    it["image"] = _youtube_thumb_from_link(it["link"])
+            items.extend(yt_items)
+            if items and last_error:
+                last_error = ""
+        except Exception:
+            pass
+
+    seen: set[str] = set()
+    deduped: list[dict[str, Any]] = []
+    for it in items:
+        if it["link"] not in seen:
+            seen.add(it["link"])
+            deduped.append(it)
+    deduped.sort(key=lambda x: x.get("timestamp", 0.0), reverse=True)
+
+    status = {
+        "id": source["id"],
+        "name": source["name"],
+        "tab": source["tab"],
+        "ok": len(deduped) > 0,
+        "count": len(deduped),
+        "usedUrl": used_url,
+        "error": "" if deduped else (last_error or "Haber bulunamadı"),
+    }
+    return deduped, status
+
+
+# ==================== PHOTO ENRICHMENT (og:image) ====================
+_IMG_CACHE_LOCK = threading.Lock()
+
+
+def _load_json_cache(path: Path) -> dict[str, str]:
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
+def _save_json_cache(path: Path, cache: dict[str, str], max_entries: int = 3000) -> None:
+    try:
+        if len(cache) > max_entries:
+            keys = list(cache.keys())[-max_entries:]
+            cache = {k: cache[k] for k in keys}
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
+def _probe_og_image(url: str) -> str:
+    try:
+        raw, ctype, final_url = fetch_url(
+            url,
+            timeout=6,
+            max_bytes=131072,
+        )
+        text = decode_bytes(raw, ctype)
+        img = extract_og_image_from_head(text, final_url)
+        if not img:
+            img = extract_first_image_from_html(text, final_url)
+        return upgrade_image_url(img)
+    except Exception:
+        return ""
+
+
+def enrich_missing_images(items: list[dict[str, Any]], max_fetch: int = 400, max_workers: int = 24) -> int:
+    """Populate missing or low-res article photos via cached lightweight og:image head requests."""
+    cache = _load_json_cache(IMAGE_CACHE_PATH)
+    to_fetch: list[dict[str, Any]] = []
+    cached_hits = 0
+
+    for it in items:
+        cur_img = upgrade_image_url(it.get("image") or "")
+        it["image"] = cur_img
+        if cur_img and not _is_low_res_image_url(cur_img):
+            continue
+        link = it.get("link", "")
+        if not link.startswith(("http://", "https://")) or "news.google.com" in link:
+            continue
+        if link in cache:
+            cand = upgrade_image_url(cache[link])
+            if cand and not _is_low_res_image_url(cand):
+                it["image"] = cand
+                cached_hits += 1
+        else:
+            to_fetch.append(it)
+
+    to_fetch = to_fetch[:max_fetch]
+    new_hits = 0
+
+    if to_fetch:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futs = {pool.submit(_probe_og_image, it["link"]): it for it in to_fetch}
+            for fut in concurrent.futures.as_completed(futs):
+                it = futs[fut]
+                try:
+                    img = fut.result()
+                except Exception:
+                    img = ""
+                with _IMG_CACHE_LOCK:
+                    cache[it["link"]] = img
+                if img:
+                    it["image"] = img
+                    new_hits += 1
+        _save_json_cache(IMAGE_CACHE_PATH, cache)
+
+    return cached_hits + new_hits
+
+
+# ==================== TURKISH TRANSLATION ENGINE ====================
+_TR_CACHE_LOCK = threading.Lock()
+
+
+def _translate_single_raw(text: str, source_lang: str = "auto", target_lang: str = "tr") -> str:
+    clean = text.strip()
+    if not clean:
+        return ""
+    # Split long texts cleanly under ~1800 chars per request
+    if len(clean) > 1800:
+        parts = re.split(r"(?<=[.!?])\s+", clean)
+        chunks: list[str] = []
+        buf = ""
+        for p in parts:
+            if len(buf) + len(p) + 1 > 1600 and buf:
+                chunks.append(buf)
+                buf = p
+            else:
+                buf = f"{buf} {p}".strip()
+        if buf:
+            chunks.append(buf)
+        return " ".join(_translate_single_raw(c, source_lang, target_lang) for c in chunks)
+
+    url = (
+        "https://translate.googleapis.com/translate_a/single"
+        f"?client=gtx&sl={urllib.parse.quote(source_lang)}&tl={urllib.parse.quote(target_lang)}"
+        f"&dt=t&q={urllib.parse.quote(clean)}"
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=8, context=_make_ssl_context(True)) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        if isinstance(data, list) and data and isinstance(data[0], list):
+            return "".join(seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()
+    return clean
+
+
+def translate_texts_to_tr(texts: list[str], source_lang: str = "auto") -> list[str]:
+    """Translate a list of text blocks to Turkish with persistent disk caching."""
+    cache = _load_json_cache(TR_CACHE_PATH)
+    results = [""] * len(texts)
+    pending: list[tuple[int, str, str]] = []
+
+    for idx, txt in enumerate(texts):
+        clean = (txt or "").strip()
+        if not clean:
+            results[idx] = ""
+            continue
+        key = hashlib.sha1(f"tr:{clean}".encode("utf-8")).hexdigest()[:16]
+        if key in cache:
+            results[idx] = cache[key]
+        else:
+            pending.append((idx, key, clean))
+
+    if pending:
+        def _run(job: tuple[int, str, str]) -> tuple[int, str, str]:
+            idx, key, clean = job
+            try:
+                tr = _translate_single_raw(clean, source_lang=source_lang, target_lang="tr")
+                return idx, key, tr
+            except Exception:
+                return idx, key, ""
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+            for idx, key, tr in pool.map(_run, pending):
+                if tr:
+                    results[idx] = tr
+                    with _TR_CACHE_LOCK:
+                        cache[key] = tr
+                else:
+                    results[idx] = texts[idx]
+        _save_json_cache(TR_CACHE_PATH, cache, max_entries=5000)
+
+    return results
+
+
+def enrich_foreign_translations(items: list[dict[str, Any]]) -> int:
+    """Pre-translate foreign-language headlines & summaries into titleTr / summaryTr."""
+    cache = _load_json_cache(TR_CACHE_PATH)
+    foreign = [it for it in items if (it.get("lang") or "tr") != "tr"]
+    if not foreign:
+        return 0
+
+    # Combine title + summary separated by a rare delimiter so 1 HTTP call translates both!
+    SEP = " ||| "
+    pending: list[tuple[dict[str, Any], str, str]] = []
+    translated_count = 0
+
+    for it in foreign:
+        title = (it.get("title") or "").strip()
+        summary = (it.get("summary") or "").strip()
+        payload = f"{title}{SEP}{summary}" if summary else title
+        key = hashlib.sha1(f"item_tr:{payload}".encode("utf-8")).hexdigest()[:16]
+        if key in cache and cache[key]:
+            parts = cache[key].split("|||", 1)
+            it["titleTr"] = parts[0].strip()
+            it["summaryTr"] = parts[1].strip() if len(parts) > 1 else ""
+            translated_count += 1
+        else:
+            pending.append((it, key, payload))
+
+    if pending:
+        def _tr_job(job: tuple[dict[str, Any], str, str]) -> tuple[dict[str, Any], str, str]:
+            it, key, payload = job
+            try:
+                out = _translate_single_raw(payload, source_lang=it.get("lang", "en"), target_lang="tr")
+                return it, key, out
+            except Exception:
+                return it, key, ""
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+            for it, key, out in pool.map(_tr_job, pending):
+                if out:
+                    parts = out.split("|||", 1)
+                    it["titleTr"] = parts[0].strip()
+                    it["summaryTr"] = parts[1].strip() if len(parts) > 1 else ""
+                    with _TR_CACHE_LOCK:
+                        cache[key] = out
+                    translated_count += 1
+        _save_json_cache(TR_CACHE_PATH, cache, max_entries=5000)
+
+    return translated_count
+
+
+def fetch_all_sources(
+    config: dict[str, Any],
+    max_workers: int = 14,
+    enrich_photos: bool = True,
+    translate_foreign: bool = True,
+) -> dict[str, Any]:
+    sources = config.get("sources", [])
+    all_items: list[dict[str, Any]] = []
+    statuses: dict[str, dict[str, Any]] = {}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        future_map = {pool.submit(fetch_source, src): src for src in sources}
+        for fut in concurrent.futures.as_completed(future_map):
+            src = future_map[fut]
+            try:
+                items, st = fut.result()
+                all_items.extend(items)
+                statuses[src["id"]] = st
+            except Exception as exc:
+                statuses[src["id"]] = {
+                    "id": src["id"],
+                    "name": src["name"],
+                    "tab": src["tab"],
+                    "ok": False,
+                    "count": 0,
+                    "usedUrl": src["url"],
+                    "error": str(exc)[:110],
+                }
+
+    all_items.sort(key=lambda x: x.get("timestamp", 0.0), reverse=True)
+
+    # Enrich missing article photos and foreign Turkish translations in parallel
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as stage_pool:
+        f_img = stage_pool.submit(enrich_missing_images, all_items) if enrich_photos else None
+        f_tr = stage_pool.submit(enrich_foreign_translations, all_items) if translate_foreign else None
+        if f_img:
+            f_img.result()
+        if f_tr:
+            f_tr.result()
+
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+    ordered_statuses = [statuses[s["id"]] for s in sources if s["id"] in statuses]
+
+    return {
+        "generatedAt": now_iso,
+        "tabs": config.get("tabs", []),
+        "topDirectory": config.get("topDirectory", []),
+        "sources": sources,
+        "sourceStatus": ordered_statuses,
+        "items": all_items,
+    }
+
+
+def discover_feed_url(page_url: str) -> dict[str, Any]:
+    url = page_url.strip()
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+
+    raw, ctype, final_url = fetch_url(url, timeout=12)
+    text = decode_bytes(raw, ctype)
+
+    head_low = text[:500].lower()
+    if any(tok in head_low for tok in ("<rss", "<feed", "<rdf:rdf", "<?xml")):
+        try:
+            root = ET.fromstring(_clean_xml(text))
+            title = ""
+            for el in root.iter():
+                if _local_name(el.tag) == "title" and el.text and el.text.strip():
+                    title = strip_html(el.text)
+                    break
+            return {"ok": True, "feedUrl": final_url, "title": title or urllib.parse.urlparse(final_url).netloc}
+        except Exception:
+            pass
+
+    page_title = ""
+    tm = re.search(r"<title[^>]*>(.*?)</title>", text, re.IGNORECASE | re.DOTALL)
+    if tm:
+        page_title = strip_html(tm.group(1)).split("|")[0].split("–")[0].split("-")[0].strip()
+
+    candidates: list[str] = []
+    for m in re.finditer(r"<link\b[^>]+>", text, re.IGNORECASE):
+        tag = m.group(0)
+        if re.search(r'type=["\']application/(rss|atom)\+xml["\']', tag, re.IGNORECASE):
+            hm = re.search(r'href=["\']([^"\']+)["\']', tag, re.IGNORECASE)
+            if hm:
+                candidates.append(urllib.parse.urljoin(final_url, html.unescape(hm.group(1))))
+
+    parsed = urllib.parse.urlparse(final_url)
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    for suffix in ("/feed/", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/service/rss.php"):
+        cand = origin + suffix
+        if cand not in candidates:
+            candidates.append(cand)
+
+    for cand in candidates[:6]:
+        try:
+            r2, c2, f2 = fetch_url(cand, timeout=8)
+            t2 = decode_bytes(r2, c2)
+            items = parse_feed_xml(t2, {"id": "probe", "name": page_title or parsed.netloc, "tab": "sol", "url": f2, "siteUrl": origin})
+            if items:
+                return {"ok": True, "feedUrl": f2, "title": page_title or parsed.netloc, "sampleCount": len(items)}
+        except Exception:
+            continue
+
+    return {"ok": False, "error": "Bu adreste otomatik RSS akışı bulunamadı. Doğrudan RSS adresini girebilirsiniz."}
+
+
+class _ArticleTextParser(HTMLParser):
+    SKIP_TAGS = {"script", "style", "noscript", "nav", "footer", "header", "aside", "form", "svg", "iframe", "button"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.skip_depth = 0
+        self.in_p = False
+        self.in_heading = False
+        self.in_article = 0
+        self.current: list[str] = []
+        self.article_blocks: list[str] = []
+        self.all_blocks: list[str] = []
+        self.og_image = ""
+        self.og_title = ""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+        if t == "meta":
+            prop = attr_map.get("property", "").lower() or attr_map.get("name", "").lower()
+            if prop == "og:image" and not self.og_image:
+                self.og_image = attr_map.get("content", "")
+            elif prop == "og:title" and not self.og_title:
+                self.og_title = attr_map.get("content", "")
+            return
+
+        if t in self.SKIP_TAGS:
+            self.skip_depth += 1
+            return
+        if self.skip_depth > 0:
+            return
+        if t in ("article", "main"):
+            self.in_article += 1
+        if t in ("p", "blockquote", "h2", "h3", "li"):
+            self.in_p = True
+            self.in_heading = t in ("h2", "h3")
+            self.current = []
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in self.SKIP_TAGS:
+            self.skip_depth = max(0, self.skip_depth - 1)
+            return
+        if self.skip_depth > 0:
+            return
+        if t in ("article", "main"):
+            self.in_article = max(0, self.in_article - 1)
+        if t in ("p", "blockquote", "h2", "h3", "li") and self.in_p:
+            text = re.sub(r"\s+", " ", html.unescape("".join(self.current))).strip()
+            min_len = 20 if self.in_heading else 45
+            if len(text) >= min_len:
+                if self.in_article > 0:
+                    self.article_blocks.append(text)
+                self.all_blocks.append(text)
+            self.in_p = False
+            self.in_heading = False
+            self.current = []
+
+    def handle_data(self, data: str) -> None:
+        if self.skip_depth == 0 and self.in_p:
+            self.current.append(data)
+
+
+def extract_article_text(url: str) -> dict[str, Any]:
+    raw, ctype, final_url = fetch_url(url, timeout=12)
+    text = decode_bytes(raw, ctype)
+    parser = _ArticleTextParser()
+    parser.feed(text)
+    blocks = parser.article_blocks if len(parser.article_blocks) >= 3 else parser.all_blocks
+    cleaned: list[str] = []
+    for b in blocks:
+        if not cleaned or cleaned[-1] != b:
+            cleaned.append(b)
+    return {
+        "ok": len(cleaned) > 0,
+        "url": final_url,
+        "title": parser.og_title,
+        "image": parser.og_image,
+        "paragraphs": cleaned[:40],
+    }
+
+
+def load_sources_config(path: Path) -> dict[str, Any]:
+    with path.open("r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+if __name__ == "__main__":
+    cfg = load_sources_config(ROOT_DIR / "sources.json")
+    result = fetch_all_sources(cfg)
+    ok_count = sum(1 for s in result["sourceStatus"] if s["ok"])
+    total = len(result["sourceStatus"])
+    with_img = sum(1 for i in result["items"] if i.get("image"))
+    with_tr = sum(1 for i in result["items"] if i.get("titleTr"))
+    print(f"Fetched {len(result['items'])} items from {ok_count}/{total} sources | photos: {with_img} | translated: {with_tr}")
+    for st in result["sourceStatus"]:
+        mark = "OK  " if st["ok"] else "FAIL"
+        extra = f"({st['count']} haber)" if st["ok"] else f"-> {st['error']}"
+        print(f"  [{mark}] [{st['tab']:7}] {st['name']:28} {extra}")

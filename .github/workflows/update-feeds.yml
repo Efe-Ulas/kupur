@@ -1,0 +1,48 @@
+name: Haber Akisini Guncelle ve Yayinla
+
+on:
+  schedule:
+    # Her 20 dakikada bir otomatik guncelleme
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python kurulumu
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Tum RSS kaynaklarini cek ve feeds.json olustur
+        run: python build_static.py
+
+      - name: GitHub Pages ayarla
+        uses: actions/configure-pages@v5
+
+      - name: PWA dosyalarini paketle
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: 'public'
+
+      - name: GitHub Pages uzerinde yayinla
+        id: deployment
+        uses: actions/deploy-pages@v4

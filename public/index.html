@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#F4F0E6" id="meta-theme-color" />
+  <meta name="description" content="KÜPÜR — Sol/sosyalist mecra, Türkiye, Dünya ve TÖP & Alanlar için fotoğraflı, Türkçe çevirili ve sesli özet destekli medya takip uygulaması." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>KÜPÜR — Medya Takip</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/app.css?v=7" />
+</head>
+<body>
+  <div class="paper-grain" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Editorial Edition Bar + Masthead -->
+    <header class="masthead">
+      <div class="edition-strip">
+        <div class="container edition-strip-inner">
+          <div class="edition-left">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span class="edition-label">GÜNÜN KÜPÜR MASASI</span>
+            <span class="edition-sep" aria-hidden="true">/</span>
+            <span class="edition-sources mono" id="edition-sources-count">40 KAYNAK</span>
+          </div>
+          <div class="edition-right">
+            <span class="masthead-date mono" id="masthead-date"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="masthead-inner container">
+        <div class="masthead-brand">
+          <button type="button" class="brand-btn" id="btn-home" aria-label="KÜPÜR Ana Sayfa">
+            <svg class="brand-emblem" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+              <path d="M4 3 H22 L28 9 V29 H4 Z" fill="currentColor" opacity="0.12"/>
+              <path d="M4 3 H22 L28 9 V29 H4 Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M22 3 V9 H28 Z" fill="var(--accent)"/>
+              <text x="15.5" y="22.5" text-anchor="middle" font-family="Newsreader, Georgia, serif" font-size="14" font-weight="700" fill="currentColor">K</text>
+            </svg>
+            <span class="brand-wordmark">
+              <span class="brand-title">KÜPÜR</span>
+              <span class="brand-tagline">BAĞIMSIZ MEDYA MASASI</span>
+            </span>
+          </button>
+        </div>
+
+        <div class="masthead-actions">
+          <button type="button" class="icon-btn icon-btn-text" id="btn-briefing" aria-label="Sesli Özet Masası" title="Seçili Haberlerden Yapay Zekâ Sesli Özeti">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2h3v4ZM3 15a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2H3v4Z"/></svg>
+            <span class="btn-label">Sesli Özet</span>
+            <span class="btn-badge hidden" id="briefing-count">0</span>
+          </button>
+          <button type="button" class="icon-btn" id="btn-search-toggle" aria-label="Haberlerde ara" title="Ara (/)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
+          <button type="button" class="icon-btn icon-btn-text" id="btn-bookmarks" aria-label="Küpürlediklerim" title="Kayıtlı Küpürler">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
+            <span class="btn-label">Küpürlerim</span>
+            <span class="btn-badge hidden" id="bookmark-count">0</span>
+          </button>
+          <button type="button" class="icon-btn icon-btn-text" id="btn-sources" aria-label="Kaynak ayarları" title="Kaynaklar ve Ayarlar">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="18" cy="18" r="2.5"/></svg>
+            <span class="btn-label">Kaynaklar</span>
+          </button>
+          <button type="button" class="icon-btn" id="btn-theme" aria-label="Tema değiştir" title="Kağıt / Gece Baskısı">
+            <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="btn-refresh" aria-label="Akışı yenile" title="Yenile">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Desktop Section Tabs -->
+      <nav class="desktop-tabs" aria-label="Bölümler">
+        <div class="container desktop-tabs-inner" id="desktop-tabs"></div>
+      </nav>
+
+      <!-- Collapsible Search Bar -->
+      <div class="search-bar hidden" id="search-bar">
+        <div class="container search-bar-inner">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="search-input" placeholder="Başlık, Türkçe çeviri, özet veya kaynak adı ara..." autocomplete="off" />
+          <button type="button" class="text-btn" id="btn-search-clear">Temizle</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-content container">
+      <!-- Active Section Header & Filter Strip -->
+      <section class="section-bar">
+        <div class="section-meta-row">
+          <div class="section-title-block">
+            <div class="section-kicker mono" id="section-kicker">BÖLÜM 01</div>
+            <div class="section-heading-row">
+              <img src="./icons/top-logo.svg" alt="TÖP" class="section-top-logo hidden" id="section-top-logo" />
+              <h1 class="section-heading" id="section-heading">Sol / Sosyalist</h1>
+            </div>
+            <p class="section-sub" id="section-sub"></p>
+          </div>
+          <div class="section-controls">
+            <div class="translate-control hidden" id="translate-control" role="group" aria-label="Yabancı haber çevirisi">
+              <span class="ctrl-label">Yabancı Basın:</span>
+              <div class="seg-group">
+                <button type="button" class="seg-btn" id="tr-mode-orig" data-tr="orig">Orijinal</button>
+                <button type="button" class="seg-btn active" id="tr-mode-tr" data-tr="tr">Türkçe Çeviri</button>
+              </div>
+            </div>
+
+            <div class="lang-filter hidden" id="lang-filter" role="group" aria-label="Dil filtresi">
+              <button type="button" class="seg-btn active" data-lang="all">Tümü</button>
+              <button type="button" class="seg-btn" data-lang="tr">TR</button>
+              <button type="button" class="seg-btn" data-lang="en">EN</button>
+            </div>
+
+            <div class="view-toggle" role="group" aria-label="Görünüm">
+              <button type="button" class="seg-btn active" id="view-magazine" title="Gazete ön sayfa görünümü">Gazete</button>
+              <button type="button" class="seg-btn" id="view-list" title="Yoğun telgraf listesi">Liste</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Source Filter Chips with Left/Right Scroll Arrows -->
+        <div class="source-strip-wrap" id="source-strip-wrap">
+          <button type="button" class="strip-arrow strip-arrow-left hidden" id="strip-arrow-left" aria-label="Önceki kaynaklar" title="Sola kaydır">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <div class="source-strip" id="source-strip" role="region" aria-label="Kaynak filtresi"></div>
+          <button type="button" class="strip-arrow strip-arrow-right hidden" id="strip-arrow-right" aria-label="Diğer kaynaklar" title="Sağa kaydır">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
+
+        <!-- Status Line -->
+        <div class="status-line" id="status-line">
+          <span id="status-text">Akış yükleniyor...</span>
+          <span id="status-updated" class="mono"></span>
+        </div>
+      </section>
+
+      <!-- TÖP & Alanlar Special Directory -->
+      <section class="top-directory hidden" id="top-directory" aria-label="TÖP ve Bağlı Alanlar">
+        <div class="top-dir-head">
+          <div class="top-dir-title-wrap">
+            <span class="top-dir-kicker mono">ALAN DİZİNİ & DOĞRUDAN KANALLAR</span>
+            <span class="top-dir-hint">Akışı filtrelemek için alan adına dokunun</span>
+          </div>
+          <button type="button" class="text-btn" id="btn-toggle-dir">Gizle</button>
+        </div>
+        <div class="top-dir-grid" id="top-dir-grid"></div>
+      </section>
+
+      <!-- Feed Stream -->
+      <section class="feed-region" id="feed-region" aria-live="polite"></section>
+
+      <!-- Load More -->
+      <div class="load-more-wrap hidden" id="load-more-wrap">
+        <button type="button" class="outline-btn" id="btn-load-more">Daha fazla küpür göster</button>
+      </div>
+    </main>
+
+    <!-- Persistent Audio Player Bar -->
+    <section class="audio-bar hidden" id="audio-bar" aria-label="Sesli Okuyucu">
+      <div class="container audio-bar-inner">
+        <button type="button" class="audio-play-btn" id="audio-play-btn" aria-label="Oynat / Duraklat">
+          <svg class="icon-play" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+          <svg class="icon-pause hidden" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+        </button>
+
+        <div class="audio-meta">
+          <div class="audio-title-row">
+            <span class="audio-voice-tag mono">SESLİ OKUMA</span>
+            <span class="audio-title" id="audio-title">Hazırlanıyor...</span>
+          </div>
+          <div class="audio-progress-row">
+            <span class="audio-time mono" id="audio-cur">00:00</span>
+            <input type="range" class="audio-seek" id="audio-seek" min="0" max="100" value="0" step="0.5" aria-label="Ses konumu" />
+            <span class="audio-time mono" id="audio-dur">00:00</span>
+          </div>
+        </div>
+
+        <div class="audio-controls">
+          <button type="button" class="audio-mini-btn mono" id="audio-speed-btn" title="Oynatma hızı">1.0×</button>
+          <a class="audio-mini-btn hidden" id="audio-download-btn" download="kupur-sesli-ozet.wav" title="WAV olarak indir" aria-label="WAV indir">↓</a>
+          <button type="button" class="audio-mini-btn" id="audio-close-btn" aria-label="Oynatıcıyı kapat" title="Kapat">×</button>
+        </div>
+      </div>
+      <audio id="audio-el" preload="metadata"></audio>
+    </section>
+
+    <!-- Mobile Bottom Tab Navigation (Android) -->
+    <nav class="mobile-tabs" aria-label="Alt menü" id="mobile-tabs"></nav>
+  </div>
+
+  <!-- Article Reader Drawer -->
+  <div class="overlay hidden" id="reader-overlay" role="dialog" aria-modal="true" aria-labelledby="reader-title">
+    <div class="overlay-backdrop" data-close="reader"></div>
+    <article class="reader-sheet">
+      <div class="reader-toolbar">
+        <div class="reader-source-meta">
+          <span class="reader-source-name" id="reader-source"></span>
+          <span class="dot-sep" aria-hidden="true">·</span>
+          <span class="reader-time mono" id="reader-time"></span>
+        </div>
+        <div class="reader-toolbar-actions">
+          <button type="button" class="icon-btn" id="reader-bookmark" aria-label="Küpürle" title="Küpürlerime Kaydet">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="reader-share" aria-label="Paylaş" title="Bağlantıyı Paylaş / Kopyala">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
+          </button>
+          <button type="button" class="icon-btn" data-close="reader" aria-label="Kapat">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="reader-scroll" id="reader-scroll">
+        <!-- Per-article Translation Switcher for foreign press -->
+        <div class="reader-translate-bar hidden" id="reader-translate-bar">
+          <span class="reader-tr-note" id="reader-tr-note">Yabancı kaynak · Dil seçimi</span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn" id="reader-lang-orig">Orijinal</button>
+            <button type="button" class="seg-btn active" id="reader-lang-tr">Türkçe Çeviri</button>
+          </div>
+        </div>
+
+        <div class="reader-tags" id="reader-tags"></div>
+        <h2 class="reader-title" id="reader-title"></h2>
+        <div class="reader-byline hidden" id="reader-byline"></div>
+
+        <!-- Reader Audio & AI Summary Action Strip -->
+        <div class="reader-voice-strip">
+          <button type="button" class="voice-action-btn" id="btn-reader-listen">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2h3v4ZM3 15a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2H3v4Z"/></svg>
+            <span>Haberi Dinle</span>
+          </button>
+          <button type="button" class="voice-action-btn" id="btn-reader-summarize">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h12M4 18h8"/></svg>
+            <span>Yapay Zekâ Özeti</span>
+          </button>
+          <button type="button" class="voice-action-btn" id="btn-reader-queue">
+            <span>+ Bültene Ekle</span>
+          </button>
+        </div>
+
+        <!-- Single-Article AI Summary Box -->
+        <div class="summary-callout hidden" id="reader-summary-box">
+          <div class="summary-callout-head">
+            <span class="mono summary-kicker" id="reader-summary-engine">HABER ÖZETİ</span>
+            <button type="button" class="tr-pill-btn active" id="btn-reader-speak-summary">Özeti Dinle</button>
+          </div>
+          <div class="summary-callout-text" id="reader-summary-text"></div>
+        </div>
+
+        <figure class="reader-figure hidden" id="reader-figure">
+          <img id="reader-image" alt="" />
+        </figure>
+        <div class="reader-body" id="reader-body"></div>
+
+        <div class="reader-actions-bar">
+          <button type="button" class="outline-btn hidden" id="btn-fetch-full">Tam Metni Okuma Modunda Getir</button>
+          <a class="primary-btn" id="reader-original-link" href="#" target="_blank" rel="noopener noreferrer">
+            Orijinal Sitede Aç ↗
+          </a>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <!-- Multi-Article AI Audio Briefing Drawer (Sesli Özet Masası) -->
+  <div class="overlay hidden" id="briefing-overlay" role="dialog" aria-modal="true" aria-labelledby="briefing-title">
+    <div class="overlay-backdrop" data-close="briefing"></div>
+    <aside class="drawer-sheet briefing-sheet">
+      <div class="drawer-header">
+        <div>
+          <h2 class="drawer-title" id="briefing-title">Sesli Özet Masası</h2>
+          <p class="drawer-sub">Seçtiğiniz haberlerin özetini oluşturup sesli bülten olarak dinleyin.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="briefing" aria-label="Kapat">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="briefing-quick-bar">
+          <button type="button" class="outline-btn btn-sm" id="btn-pick-top5">Aktif Sekmeden İlk 5 Haberi Seç</button>
+          <button type="button" class="text-btn" id="btn-clear-briefing">Listeyi Temizle</button>
+        </div>
+
+        <div class="briefing-queue" id="briefing-queue"></div>
+
+        <div class="briefing-actions">
+          <button type="button" class="outline-btn" id="btn-gen-summary">Sadece Özet Oluştur</button>
+          <button type="button" class="primary-btn" id="btn-gen-and-speak">Özetle ve Dinle</button>
+        </div>
+
+        <div class="summary-callout hidden" id="briefing-result-box">
+          <div class="summary-callout-head">
+            <span class="mono summary-kicker" id="briefing-engine-label">SESLİ ÖZET BÜLTENİ</span>
+            <button type="button" class="tr-pill-btn active" id="btn-briefing-replay">Tekrar Dinle</button>
+          </div>
+          <div class="summary-callout-text" id="briefing-result-text"></div>
+          <div class="summary-note hidden" id="briefing-note"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Sources & Settings Drawer -->
+  <div class="overlay hidden" id="sources-overlay" role="dialog" aria-modal="true" aria-labelledby="sources-title">
+    <div class="overlay-backdrop" data-close="sources"></div>
+    <aside class="drawer-sheet">
+      <div class="drawer-header">
+        <div>
+          <h2 class="drawer-title" id="sources-title">Kaynaklar ve Ayarlar</h2>
+          <p class="drawer-sub">Kaynak yönetimi ve yapay zekâ özet tercihleri.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="sources" aria-label="Kapat">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <!-- Auto-Refresh Schedule -->
+        <div class="add-source-form">
+          <div class="form-title">Otomatik Güncelleme</div>
+          <div class="form-row form-row-2" style="margin-bottom:0; align-items:center;">
+            <span class="form-hint">Haber akışını düzenli aralıklarla yenile</span>
+            <select id="auto-refresh-select" aria-label="Otomatik güncelleme aralığı">
+              <option value="5">Her 5 dakikada</option>
+              <option value="10">Her 10 dakikada</option>
+              <option value="15">Her 15 dakikada</option>
+              <option value="30">Her 30 dakikada</option>
+              <option value="0">Kapalı</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- AI Summary Settings -->
+        <form class="add-source-form" id="ai-settings-form">
+          <div class="form-title">Yapay Zekâ Özet Ayarları</div>
+          <div class="tts-status-line hidden" id="tts-status-line"></div>
+          <div class="form-row form-row-2">
+            <select id="ai-provider-select" aria-label="Özet Modu">
+              <option value="builtin">Standart Özet (Otomatik)</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="openai">Özel Yapay Zekâ API</option>
+            </select>
+            <input type="text" id="ai-model-input" placeholder="Model (opsiyonel)" />
+          </div>
+          <div class="form-row hidden" id="ai-gemini-row">
+            <input type="password" id="ai-gemini-key" placeholder="Gemini API Anahtarı" autocomplete="off" />
+          </div>
+          <div class="form-row hidden" id="ai-openai-row">
+            <input type="url" id="ai-openai-base" placeholder="API Adresi" style="margin-bottom:6px;" />
+            <input type="password" id="ai-openai-key" placeholder="API Anahtarı (opsiyonel)" autocomplete="off" />
+          </div>
+          <div class="form-footer">
+            <span class="form-hint" id="ai-settings-hint">Standart özetleme hazır.</span>
+            <button type="submit" class="outline-btn btn-sm">Kaydet</button>
+          </div>
+        </form>
+
+        <!-- Add Custom RSS Source -->
+        <form class="add-source-form" id="add-source-form">
+          <div class="form-title">+ Yeni Kaynak / RSS Ekle</div>
+          <div class="form-row">
+            <input type="url" id="custom-url" placeholder="https://siteadi.org veya RSS bağlantısı" required />
+          </div>
+          <div class="form-row form-row-2">
+            <input type="text" id="custom-name" placeholder="Kaynak adı (opsiyonel)" />
+            <select id="custom-tab" aria-label="Sekme">
+              <option value="sol">Sol / Sosyalist</option>
+              <option value="turkiye">Türkiye</option>
+              <option value="dunya">Dünya</option>
+              <option value="top">TÖP & Alanlar</option>
+            </select>
+          </div>
+          <div class="form-footer">
+            <span class="form-hint" id="custom-hint"></span>
+            <button type="submit" class="primary-btn btn-sm" id="btn-add-source">Kaynağı Ekle</button>
+          </div>
+        </form>
+
+        <div class="drawer-filter-tabs" id="drawer-filter-tabs"></div>
+        <div class="sources-list" id="sources-list"></div>
+
+        <div class="drawer-footer-box hidden" id="device-info-box">
+          <div class="device-box-title">Ağ Bağlantısı</div>
+          <div class="lan-urls hidden" id="lan-urls"></div>
+          <button type="button" class="outline-btn btn-sm hidden" id="btn-install-pwa">Cihaza Kur</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js?v=8"></script>
+</body>
+</html>

@@ -1,0 +1,750 @@
+{
+  "tabs": [
+    {
+      "id": "sol",
+      "label": "Sol / Sosyalist",
+      "shortLabel": "Sol Mecra",
+      "description": "Emek, sol ve sosyalist yayın organlarından güncel akış"
+    },
+    {
+      "id": "turkiye",
+      "label": "Türkiye",
+      "shortLabel": "Türkiye",
+      "description": "Türkiye gündeminden bağımsız ve ana akım haber kaynakları"
+    },
+    {
+      "id": "dunya",
+      "label": "Dünya",
+      "shortLabel": "Dünya",
+      "description": "Uluslararası basın ve Türkçe dış haber akışı"
+    },
+    {
+      "id": "top",
+      "label": "TÖP & Alanlar",
+      "shortLabel": "TÖP & Alanlar",
+      "description": "Toplumsal Özgürlük Partisi, El Yazmaları ve bağlı mücadele alanları"
+    }
+  ],
+  "topDirectory": [
+    {
+      "id": "top-parti",
+      "name": "Toplumsal Özgürlük Partisi",
+      "shortName": "TÖP",
+      "area": "Parti",
+      "description": "Açıklamalar, gündem değerlendirmeleri ve parti haberleri",
+      "website": "https://toplumsalozgurluk.org",
+      "socials": [
+        { "label": "Web", "url": "https://toplumsalozgurluk.org" },
+        { "label": "X", "url": "https://x.com/toplumsalozgurl" },
+        { "label": "Instagram", "url": "https://www.instagram.com/toplumsalozgurluk/" }
+      ]
+    },
+    {
+      "id": "el-yazmalari",
+      "name": "El Yazmaları",
+      "shortName": "El Yazmaları",
+      "area": "Teori & Yayın",
+      "description": "Politik teori, güncel analiz, dosya ve çeviriler",
+      "website": "https://www.elyazmalari.com",
+      "socials": [
+        { "label": "Web", "url": "https://www.elyazmalari.com" },
+        { "label": "X", "url": "https://x.com/elyazmalari" }
+      ]
+    },
+    {
+      "id": "mor-dayanisma",
+      "name": "Mor Dayanışma",
+      "shortName": "Mor Dayanışma",
+      "area": "Kadın",
+      "description": "Sosyalist feminist mücadele, açıklamalar ve dayanışma çağrıları",
+      "website": "https://www.mordayanisma.org",
+      "socials": [
+        { "label": "Web", "url": "https://www.mordayanisma.org" },
+        { "label": "X", "url": "https://x.com/MorDayanismaa" },
+        { "label": "Instagram", "url": "https://www.instagram.com/mordayanisma/" }
+      ]
+    },
+    {
+      "id": "ozgurlukcu-genclik",
+      "name": "Özgürlükçü Gençlik",
+      "shortName": "Özgürlükçü Gençlik",
+      "area": "Gençlik",
+      "description": "Üniversite ve lise gençliği, raporlar ve eylem gündemi",
+      "website": "https://ozgurlukcugenclik.org",
+      "socials": [
+        { "label": "Web", "url": "https://ozgurlukcugenclik.org" },
+        { "label": "X", "url": "https://x.com/ozgrlkcugenclik" },
+        { "label": "Instagram", "url": "https://www.instagram.com/ozgurlukcugenclik/" }
+      ]
+    },
+    {
+      "id": "kampus-cadilari",
+      "name": "Kampüs Cadıları",
+      "shortName": "Kampüs Cadıları",
+      "area": "Üniversiteli Kadınlar",
+      "description": "Üniversitelerde feminist öz örgütlenme — basın yansımaları ve sosyal kanallar",
+      "website": "https://x.com/KampusCadilari",
+      "socials": [
+        { "label": "X", "url": "https://x.com/KampusCadilari" },
+        { "label": "Instagram", "url": "https://www.instagram.com/kampuscadilari/" },
+        { "label": "Arşiv", "url": "https://feministbellek.org/kampus-cadilari/" }
+      ]
+    },
+    {
+      "id": "her-yer-cocuk",
+      "name": "Her Yer Çocuk",
+      "shortName": "Her Yer Çocuk",
+      "area": "Çocuk Hakları",
+      "description": "Çocuk hakları savunuculuğu, atölyeler ve Her Yer Çocuk TV videoları",
+      "website": "https://www.youtube.com/@heryercocuktv",
+      "socials": [
+        { "label": "YouTube", "url": "https://www.youtube.com/@heryercocuktv" },
+        { "label": "Instagram", "url": "https://www.instagram.com/heryercocuk/" },
+        { "label": "X", "url": "https://x.com/heryercocuk" }
+      ]
+    },
+    {
+      "id": "ekmek-ve-onur",
+      "name": "Ekmek ve Onur",
+      "shortName": "Ekmek ve Onur",
+      "area": "Emek & İşçi",
+      "description": "Sınıf odaklı emek mücadelesi, işçi direnişleri ve dayanışma gündemi",
+      "website": "https://x.com/ekmekveonur",
+      "socials": [
+        { "label": "X", "url": "https://x.com/ekmekveonur" },
+        { "label": "Instagram", "url": "https://www.instagram.com/ekmekveonur/" }
+      ]
+    },
+    {
+      "id": "yol-erenleri",
+      "name": "Yol Erenleri",
+      "shortName": "Yol Erenleri",
+      "area": "Alevi & İnanç",
+      "description": "Özgürlükçü Alevi hareketi, laiklik, eşit yurttaşlık yazıları ve duyuruları",
+      "website": "https://www.yolerenleri.org",
+      "socials": [
+        { "label": "Web", "url": "https://www.yolerenleri.org" },
+        { "label": "X", "url": "https://x.com/YErenleri" }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "id": "birgun",
+      "name": "BirGün",
+      "tab": "sol",
+      "url": "https://www.birgun.net/rss/home",
+      "fallbackUrls": ["https://www.birgun.net/rss"],
+      "siteUrl": "https://www.birgun.net",
+      "lang": "tr",
+      "tag": "Günlük",
+      "enabled": true
+    },
+    {
+      "id": "evrensel",
+      "name": "Evrensel",
+      "tab": "sol",
+      "url": "https://www.evrensel.net/rss/haber.xml",
+      "siteUrl": "https://www.evrensel.net",
+      "lang": "tr",
+      "tag": "Emek & Günlük",
+      "enabled": true
+    },
+    {
+      "id": "sol-haber",
+      "name": "soL Haber",
+      "tab": "sol",
+      "url": "https://haber.sol.org.tr/rss.xml",
+      "siteUrl": "https://haber.sol.org.tr",
+      "lang": "tr",
+      "tag": "Portal",
+      "enabled": true
+    },
+    {
+      "id": "bianet",
+      "name": "Bianet",
+      "tab": "sol",
+      "url": "https://bianet.org/bianet.rss",
+      "fallbackUrls": ["https://bianet.org/rss/bianet"],
+      "siteUrl": "https://bianet.org",
+      "lang": "tr",
+      "tag": "Hak Odaklı",
+      "enabled": true
+    },
+    {
+      "id": "sendika-org",
+      "name": "Sendika.Org",
+      "tab": "sol",
+      "url": "https://sendika.org/feed/",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=site:sendika.org&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://sendika.org",
+      "lang": "tr",
+      "tag": "Emek & Direniş",
+      "enabled": true
+    },
+    {
+      "id": "arti-gercek",
+      "name": "Artı Gerçek",
+      "tab": "sol",
+      "url": "https://artigercek.com/service/rss.php",
+      "siteUrl": "https://artigercek.com",
+      "lang": "tr",
+      "tag": "Bağımsız",
+      "enabled": true
+    },
+    {
+      "id": "birartibir",
+      "name": "1+1 Express",
+      "tab": "sol",
+      "url": "https://birartibir.org/feed/",
+      "siteUrl": "https://birartibir.org",
+      "lang": "tr",
+      "tag": "Söyleşi & Dosya",
+      "enabled": true
+    },
+    {
+      "id": "umut-sen",
+      "name": "Umut-Sen",
+      "tab": "sol",
+      "url": "https://umutsen.org/index.php/feed/",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=%22Umut-Sen%22&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://umutsen.org",
+      "lang": "tr",
+      "tag": "Sendika",
+      "enabled": true
+    },
+    {
+      "id": "deniz-iscileri",
+      "name": "Deniz İşçileri",
+      "tab": "sol",
+      "url": "https://www.deniziscileri.com/feed/",
+      "siteUrl": "https://www.deniziscileri.com",
+      "lang": "tr",
+      "tag": "Emek & Deniz",
+      "enabled": true
+    },
+    {
+      "id": "kadin-isci",
+      "name": "Kadın İşçi",
+      "tab": "sol",
+      "url": "https://www.kadinisci.org/feed/",
+      "siteUrl": "https://www.kadinisci.org",
+      "lang": "tr",
+      "tag": "Emek & Kadın",
+      "enabled": true
+    },
+    {
+      "id": "uid-der",
+      "name": "UİD-DER",
+      "tab": "sol",
+      "url": "https://uidder.org/rss.xml",
+      "siteUrl": "https://uidder.org",
+      "lang": "tr",
+      "tag": "İşçi Dayanışması",
+      "enabled": true
+    },
+    {
+      "id": "disk",
+      "name": "DİSK",
+      "tab": "sol",
+      "url": "https://disk.org.tr/feed/",
+      "siteUrl": "https://disk.org.tr",
+      "lang": "tr",
+      "tag": "Sendika",
+      "enabled": true
+    },
+    {
+      "id": "kesk",
+      "name": "KESK",
+      "tab": "sol",
+      "url": "https://kesk.org.tr/feed/",
+      "siteUrl": "https://kesk.org.tr",
+      "lang": "tr",
+      "tag": "Kamu Emekçileri",
+      "enabled": true
+    },
+    {
+      "id": "polen-ekoloji",
+      "name": "Polen Ekoloji",
+      "tab": "sol",
+      "url": "https://www.polenekoloji.org/feed/",
+      "siteUrl": "https://www.polenekoloji.org",
+      "lang": "tr",
+      "tag": "Ekososyalizm",
+      "enabled": true
+    },
+    {
+      "id": "iklim-haber",
+      "name": "İklim Haber",
+      "tab": "sol",
+      "url": "https://www.iklimhaber.org/feed/",
+      "siteUrl": "https://www.iklimhaber.org",
+      "lang": "tr",
+      "tag": "Ekoloji & İklim",
+      "enabled": true
+    },
+    {
+      "id": "pirha",
+      "name": "PİRHA",
+      "tab": "sol",
+      "url": "https://pirha.org/feed/",
+      "siteUrl": "https://pirha.org",
+      "lang": "tr",
+      "tag": "Hak Odaklı",
+      "enabled": true
+    },
+    {
+      "id": "bes-harfliler",
+      "name": "5Harfliler",
+      "tab": "sol",
+      "url": "https://www.5harfliler.com/feed/",
+      "siteUrl": "https://www.5harfliler.com",
+      "lang": "tr",
+      "tag": "Feminist Kültür",
+      "enabled": true
+    },
+    {
+      "id": "ayrinti-dergi",
+      "name": "Ayrıntı Dergi",
+      "tab": "sol",
+      "url": "https://ayrintidergi.com.tr/feed/",
+      "siteUrl": "https://ayrintidergi.com.tr",
+      "lang": "tr",
+      "tag": "Teori & Dergi",
+      "enabled": true
+    },
+    {
+      "id": "ekmek-ve-gul",
+      "name": "Ekmek ve Gül",
+      "tab": "sol",
+      "url": "https://news.google.com/rss/search?q=site:ekmekvegul.net&hl=tr&gl=TR&ceid=TR:tr",
+      "siteUrl": "https://ekmekvegul.net",
+      "lang": "tr",
+      "tag": "Emekçi Kadınlar",
+      "enabled": true
+    },
+    {
+      "id": "catlak-zemin",
+      "name": "Çatlak Zemin",
+      "tab": "sol",
+      "url": "https://news.google.com/rss/search?q=site:catlakzemin.com&hl=tr&gl=TR&ceid=TR:tr",
+      "siteUrl": "https://catlakzemin.com",
+      "lang": "tr",
+      "tag": "Feminist Teori",
+      "enabled": true
+    },
+    {
+      "id": "marksist-org",
+      "name": "Marksist.org",
+      "tab": "sol",
+      "url": "https://marksist.org/feed/",
+      "siteUrl": "https://marksist.org",
+      "lang": "tr",
+      "tag": "Sosyalist",
+      "enabled": true
+    },
+    {
+      "id": "yesil-gazete",
+      "name": "Yeşil Gazete",
+      "tab": "sol",
+      "url": "https://yesilgazete.org/feed/",
+      "siteUrl": "https://yesilgazete.org",
+      "lang": "tr",
+      "tag": "Ekoloji & Sol",
+      "enabled": true
+    },
+    {
+      "id": "kaos-gl",
+      "name": "Kaos GL",
+      "tab": "sol",
+      "url": "https://kaosgl.org/feed/",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=site:kaosgl.org&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://kaosgl.org",
+      "lang": "tr",
+      "tag": "Hak Odaklı",
+      "enabled": true
+    },
+    {
+      "id": "ilke-tv",
+      "name": "İlke TV",
+      "tab": "sol",
+      "url": "https://ilketv.com.tr/feed/",
+      "youtubeChannelId": "UCDTU7WnS4vRna7VJVwehxuA",
+      "siteUrl": "https://ilketv.com.tr",
+      "lang": "tr",
+      "tag": "TV & Haber",
+      "enabled": true
+    },
+    {
+      "id": "yeni-yasam",
+      "name": "Yeni Yaşam",
+      "tab": "sol",
+      "url": "https://yeniyasamgazetesi9.com/feed/",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=site:yeniyasamgazetesi9.com+OR+%22Yeni+Ya%C5%9Fam+Gazetesi%22&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://yeniyasamgazetesi9.com",
+      "lang": "tr",
+      "tag": "Günlük",
+      "enabled": true
+    },
+
+    {
+      "id": "t24",
+      "name": "T24",
+      "tab": "turkiye",
+      "url": "https://t24.com.tr/rss",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=site:t24.com.tr&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://t24.com.tr",
+      "lang": "tr",
+      "tag": "Bağımsız",
+      "enabled": true
+    },
+    {
+      "id": "diken",
+      "name": "Diken",
+      "tab": "turkiye",
+      "url": "https://www.diken.com.tr/feed/",
+      "siteUrl": "https://www.diken.com.tr",
+      "lang": "tr",
+      "tag": "Gündem",
+      "enabled": true
+    },
+    {
+      "id": "medyascope",
+      "name": "Medyascope",
+      "tab": "turkiye",
+      "url": "https://medyascope.tv/feed/",
+      "siteUrl": "https://medyascope.tv",
+      "lang": "tr",
+      "tag": "Bağımsız",
+      "enabled": true
+    },
+    {
+      "id": "cumhuriyet",
+      "name": "Cumhuriyet",
+      "tab": "turkiye",
+      "url": "https://www.cumhuriyet.com.tr/rss/son_dakika.xml",
+      "fallbackUrls": ["https://www.cumhuriyet.com.tr/rss"],
+      "siteUrl": "https://www.cumhuriyet.com.tr",
+      "lang": "tr",
+      "tag": "Ulusal",
+      "enabled": true
+    },
+    {
+      "id": "sozcu",
+      "name": "Sözcü",
+      "tab": "turkiye",
+      "url": "https://www.sozcu.com.tr/feeds-rss-category-gunun-icinden",
+      "siteUrl": "https://www.sozcu.com.tr",
+      "lang": "tr",
+      "tag": "Ulusal",
+      "enabled": true
+    },
+    {
+      "id": "ntv",
+      "name": "NTV",
+      "tab": "turkiye",
+      "url": "https://www.ntv.com.tr/turkiye.rss",
+      "fallbackUrls": ["https://www.ntv.com.tr/gundem.rss"],
+      "siteUrl": "https://www.ntv.com.tr",
+      "lang": "tr",
+      "tag": "Ana Akım",
+      "enabled": true
+    },
+    {
+      "id": "halktv",
+      "name": "Halk TV",
+      "tab": "turkiye",
+      "url": "https://halktv.com.tr/service/rss.php",
+      "siteUrl": "https://halktv.com.tr",
+      "lang": "tr",
+      "tag": "Gündem",
+      "enabled": true
+    },
+    {
+      "id": "kisadalga",
+      "name": "Kısa Dalga",
+      "tab": "turkiye",
+      "url": "https://kisadalga.net/service/rss.php",
+      "siteUrl": "https://kisadalga.net",
+      "lang": "tr",
+      "tag": "Analiz & Haber",
+      "enabled": true
+    },
+    {
+      "id": "krt-tv",
+      "name": "KRT TV",
+      "tab": "turkiye",
+      "url": "https://www.krttv.com.tr/rss",
+      "siteUrl": "https://www.krttv.com.tr",
+      "lang": "tr",
+      "tag": "TV & Haber",
+      "enabled": true
+    },
+    {
+      "id": "koza-tv",
+      "name": "Koza TV",
+      "tab": "turkiye",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC4Ohyy56H4EZAy0Pagsv3iA",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=%22Koza+TV%22+OR+site:kozatv.com.tr&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://www.kozatv.com.tr",
+      "lang": "tr",
+      "tag": "TV & Video",
+      "enabled": true
+    },
+    {
+      "id": "tele1",
+      "name": "TELE1",
+      "tab": "turkiye",
+      "url": "https://www.tele1.com.tr/rss",
+      "siteUrl": "https://www.tele1.com.tr",
+      "lang": "tr",
+      "tag": "TV & Haber",
+      "enabled": true
+    },
+    {
+      "id": "gazete-oksijen",
+      "name": "Gazete Oksijen",
+      "tab": "turkiye",
+      "url": "https://gazeteoksijen.com/export/rss",
+      "siteUrl": "https://gazeteoksijen.com",
+      "lang": "tr",
+      "tag": "Haftalık & Dijital",
+      "enabled": true
+    },
+
+    {
+      "id": "bbc-turkce",
+      "name": "BBC Türkçe",
+      "tab": "dunya",
+      "url": "https://feeds.bbci.co.uk/turkce/rss.xml",
+      "siteUrl": "https://www.bbc.com/turkce",
+      "lang": "tr",
+      "tag": "Türkçe Dış Haber",
+      "enabled": true
+    },
+    {
+      "id": "dw-turkce",
+      "name": "DW Türkçe",
+      "tab": "dunya",
+      "url": "https://rss.dw.com/rdf/rss-tur-all",
+      "fallbackUrls": ["https://rss.dw.com/xml/rss-tur-all"],
+      "siteUrl": "https://www.dw.com/tr",
+      "lang": "tr",
+      "tag": "Türkçe Dış Haber",
+      "enabled": true
+    },
+    {
+      "id": "euronews-tr",
+      "name": "Euronews Türkçe",
+      "tab": "dunya",
+      "url": "https://tr.euronews.com/rss",
+      "fallbackUrls": ["https://feeds.feedburner.com/euronews/tr/home"],
+      "siteUrl": "https://tr.euronews.com",
+      "lang": "tr",
+      "tag": "Türkçe Dış Haber",
+      "enabled": true
+    },
+    {
+      "id": "guardian",
+      "name": "The Guardian",
+      "tab": "dunya",
+      "url": "https://www.theguardian.com/world/rss",
+      "fallbackUrls": ["https://www.theguardian.com/international/rss"],
+      "siteUrl": "https://www.theguardian.com/world",
+      "lang": "en",
+      "tag": "Global",
+      "enabled": true
+    },
+    {
+      "id": "bbc-world",
+      "name": "BBC World",
+      "tab": "dunya",
+      "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+      "siteUrl": "https://www.bbc.com/news/world",
+      "lang": "en",
+      "tag": "Global",
+      "enabled": true
+    },
+    {
+      "id": "aljazeera",
+      "name": "Al Jazeera",
+      "tab": "dunya",
+      "url": "https://www.aljazeera.com/xml/rss/all.xml",
+      "siteUrl": "https://www.aljazeera.com",
+      "lang": "en",
+      "tag": "Global",
+      "enabled": true
+    },
+    {
+      "id": "france24",
+      "name": "France 24",
+      "tab": "dunya",
+      "url": "https://www.france24.com/en/rss",
+      "siteUrl": "https://www.france24.com/en/",
+      "lang": "en",
+      "tag": "Global",
+      "enabled": true
+    },
+    {
+      "id": "jacobin",
+      "name": "Jacobin",
+      "tab": "dunya",
+      "url": "https://jacobin.com/feed/",
+      "siteUrl": "https://jacobin.com",
+      "lang": "en",
+      "tag": "Uluslararası Sol",
+      "enabled": true
+    },
+    {
+      "id": "democracy-now",
+      "name": "Democracy Now!",
+      "tab": "dunya",
+      "url": "https://www.democracynow.org/democracynow.rss",
+      "siteUrl": "https://www.democracynow.org",
+      "lang": "en",
+      "tag": "Bağımsız",
+      "enabled": true
+    },
+    {
+      "id": "novara-media",
+      "name": "Novara Media",
+      "tab": "dunya",
+      "url": "https://novaramedia.com/feed/",
+      "siteUrl": "https://novaramedia.com",
+      "lang": "en",
+      "tag": "Uluslararası Sol",
+      "enabled": true
+    },
+    {
+      "id": "tribune",
+      "name": "Tribune",
+      "tab": "dunya",
+      "url": "https://tribunemag.co.uk/feed/",
+      "siteUrl": "https://tribunemag.co.uk",
+      "lang": "en",
+      "tag": "Uluslararası Sol",
+      "enabled": true
+    },
+    {
+      "id": "monthly-review",
+      "name": "Monthly Review",
+      "tab": "dunya",
+      "url": "https://monthlyreview.org/feed/",
+      "siteUrl": "https://monthlyreview.org",
+      "lang": "en",
+      "tag": "Marksist Ekonomi",
+      "enabled": true
+    },
+
+    {
+      "id": "top-parti",
+      "name": "Toplumsal Özgürlük Partisi",
+      "shortName": "TÖP",
+      "tab": "top",
+      "url": "https://toplumsalozgurluk.org/feed/",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=%22Toplumsal+%C3%96zg%C3%BCrl%C3%BCk+Partisi%22&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://toplumsalozgurluk.org",
+      "lang": "tr",
+      "tag": "Parti",
+      "enabled": true
+    },
+    {
+      "id": "el-yazmalari",
+      "name": "El Yazmaları",
+      "shortName": "El Yazmaları",
+      "tab": "top",
+      "url": "https://www.elyazmalari.com/feed/",
+      "siteUrl": "https://www.elyazmalari.com",
+      "lang": "tr",
+      "tag": "Teori & Yayın",
+      "enabled": true
+    },
+    {
+      "id": "mor-dayanisma",
+      "name": "Mor Dayanışma",
+      "shortName": "Mor Dayanışma",
+      "tab": "top",
+      "url": "https://www.mordayanisma.org/feed/",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=%22Mor+Dayan%C4%B1%C5%9Fma%22&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://www.mordayanisma.org",
+      "lang": "tr",
+      "tag": "Kadın",
+      "enabled": true
+    },
+    {
+      "id": "ozgurlukcu-genclik",
+      "name": "Özgürlükçü Gençlik",
+      "shortName": "Özgürlükçü Gençlik",
+      "tab": "top",
+      "url": "https://ozgurlukcugenclik.org/feed/",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=%22%C3%96zg%C3%BCrl%C3%BCk%C3%A7%C3%BC+Gen%C3%A7lik%22&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://ozgurlukcugenclik.org",
+      "lang": "tr",
+      "tag": "Gençlik",
+      "enabled": true
+    },
+    {
+      "id": "kampus-cadilari",
+      "name": "Kampüs Cadıları",
+      "shortName": "Kampüs Cadıları",
+      "tab": "top",
+      "url": "https://news.google.com/rss/search?q=%22Kamp%C3%BCs+Cad%C4%B1lar%C4%B1%22&hl=tr&gl=TR&ceid=TR:tr",
+      "siteUrl": "https://x.com/KampusCadilari",
+      "lang": "tr",
+      "tag": "Basın & Sosyal",
+      "enabled": true
+    },
+    {
+      "id": "her-yer-cocuk",
+      "name": "Her Yer Çocuk",
+      "shortName": "Her Yer Çocuk",
+      "tab": "top",
+      "url": "https://news.google.com/rss/search?q=%22Her+Yer+%C3%87ocuk%22&hl=tr&gl=TR&ceid=TR:tr",
+      "youtubeHandle": "@heryercocuktv",
+      "siteUrl": "https://www.youtube.com/@heryercocuktv",
+      "lang": "tr",
+      "tag": "Çocuk Hakları",
+      "enabled": true
+    },
+    {
+      "id": "ekmek-ve-onur",
+      "name": "Ekmek ve Onur",
+      "shortName": "Ekmek ve Onur",
+      "tab": "top",
+      "url": "https://news.google.com/rss/search?q=%22Ekmek+ve+Onur%22&hl=tr&gl=TR&ceid=TR:tr",
+      "siteUrl": "https://x.com/ekmekveonur",
+      "lang": "tr",
+      "tag": "Emek & İşçi",
+      "enabled": true
+    },
+    {
+      "id": "yol-erenleri",
+      "name": "Yol Erenleri",
+      "shortName": "Yol Erenleri",
+      "tab": "top",
+      "url": "https://www.yolerenleri.org/feed/",
+      "siteUrl": "https://www.yolerenleri.org",
+      "lang": "tr",
+      "tag": "Alevi & İnanç",
+      "enabled": true
+    }
+  ]
+}

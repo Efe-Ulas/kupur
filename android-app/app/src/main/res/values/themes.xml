@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Kupur" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#151412</item>
+        <item name="android:navigationBarColor">#151412</item>
+        <item name="android:windowBackground">#111110</item>
+    </style>
+</resources>

@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+.cache_images.json
+.cache_translations.json
+.cache_audio/
+local_settings.json
+.env
+*.tmp
+build_pyi/
+KUPUR.exe
+android-app/app/build/
+android-app/.gradle/
+android-app/build/

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#151412"/>
+  <!-- Clipped paper silhouette -->
+  <path d="M104 82 H334 L408 156 V430 H104 Z" fill="#F4F0E6"/>
+  <!-- Folded vermilion corner (küpür dog-ear) -->
+  <path d="M334 82 V156 H408 Z" fill="#B92820"/>
+  <!-- Subtle horizontal editorial rule -->
+  <rect x="142" y="128" width="164" height="8" fill="#151412"/>
+  <!-- Bold serif K monogram -->
+  <text x="252" y="346" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="228" font-weight="700" fill="#151412">K</text>
+  <!-- Bottom newsprint rule -->
+  <rect x="142" y="384" width="228" height="6" fill="#B92820"/>
+</svg>

@@ -1,0 +1,2252 @@
+/**
+ * KÜPÜR — Bağımsız Medya Takip PWA Frontend
+ * Features:
+ * - Asymmetric broadsheet front-page & clipped-corner cards
+ * - Automatic news photography & Turkish translation toggle (global + per-card + reader)
+ * - Pocket TTS (female_3) voice narration for individual articles & AI summaries
+ * - Single & multi-article AI briefing studio (Sesli Özet Masası)
+ * - Local live API + 24/7 static GitHub Pages compatibility
+ */
+
+const STORAGE = {
+  theme: 'kupur.theme',
+  tab: 'kupur.tab',
+  view: 'kupur.view',
+  translateForeign: 'kupur.translateForeign',
+  autoRefreshMin: 'kupur.autoRefreshMin',
+  disabledSources: 'kupur.disabledSources',
+  bookmarks: 'kupur.bookmarks',
+  readIds: 'kupur.readIds',
+  customSources: 'kupur.customSources',
+  dirCollapsed: 'kupur.dirCollapsed',
+};
+
+const TAB_ICONS = {
+  sol: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M4 5h10v8H4zM14 9h6v10"/></svg>',
+  turkiye: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 10h16M4 14h10M4 18h10"/><rect x="16" y="14" width="4" height="4"/></svg>',
+  dunya: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+  top: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7l-8-4Z"/><path d="M9 12h6M12 9v6"/></svg>',
+};
+
+const PAGE_SIZE = 36;
+const PLAYBACK_SPEEDS = [1.0, 1.25, 1.5, 0.85];
+
+const CATEGORY_SPILLOVER = {
+  labor: ['labor', 'politics', 'justice', 'editorial'],
+  politics: ['politics', 'labor', 'justice', 'editorial'],
+  women: ['women', 'youth', 'politics', 'editorial'],
+  youth: ['youth', 'women', 'editorial', 'politics'],
+  children: ['children', 'youth', 'editorial'],
+  justice: ['justice', 'politics', 'labor', 'editorial'],
+  editorial: ['editorial', 'youth', 'politics'],
+};
+
+function stableHashInt(str = '') {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function detectPhotoCategory(item) {
+  const hay = `${item.title || ''} ${item.summary || ''}`.toLocaleLowerCase('tr-TR');
+  if (/(çocuk|kreş|oyun|atölye|çember|rasimpaşa|ilkokul|çocuk işçili)/.test(hay)) return 'children';
+  if (/(işçi|emek|grev|sendika|liman|fabrika|asgari ücret|direnen|kıdem|taşeron)/.test(hay)) return 'labor';
+  if (/(cezaevi|tutuklu|gözaltı|mahkeme|dava|hukuk|adalet|yargı|anayasa|hak ihlali)/.test(hay)) return 'justice';
+  if (/(kadın|feminist|mor dayanışma|kampüs cadıları|8 mart|şiddet|sanatçı|cinsiyet|patriyarka)/.test(hay)) return 'women';
+  if (/(üniversite|öğrenci|gençlik|kampüs|kyk|lise|akademi|yurt|burs)/.test(hay)) return 'youth';
+  if (/(kitap|dergi|yazı|teori|analiz|panel|söyleşi|dosya|manifesto|almanak|çeviri)/.test(hay)) return 'editorial';
+  if (item.sourceId === 'her-yer-cocuk') return 'children';
+  if (item.sourceId === 'mor-dayanisma' || item.sourceId === 'kampus-cadilari') return 'women';
+  if (item.sourceId === 'ozgurlukcu-genclik') return 'youth';
+  if (item.sourceId === 'el-yazmalari') return 'editorial';
+  if (item.sourceId === 'ekmek-ve-onur') return 'labor';
+  if (item.sourceId === 'yol-erenleri') return 'justice';
+  return 'politics';
+}
+
+function assignDistinctContextualPhotos(slice) {
+  const pool = state.stockPhotos || {};
+  const map = new Map();
+  const used = new Set();
+
+  // Reserve all real article images already present in this view
+  for (const it of slice) {
+    if (it.image) {
+      map.set(it.id, it.image);
+      used.add(it.image);
+    }
+  }
+
+  // Assign distinct, context-matched royalty-free real photos to TÖP & Alanlar items lacking photos
+  for (const it of slice) {
+    if (map.has(it.id) || it.tab !== 'top') continue;
+    const primaryCat = detectPhotoCategory(it);
+    const order = CATEGORY_SPILLOVER[primaryCat] || ['politics', 'labor', 'editorial'];
+    const seed = stableHashInt(it.id || it.title);
+    let chosen = '';
+
+    for (const cat of order) {
+      const list = pool[cat] || [];
+      if (!list.length) continue;
+      for (let step = 0; step < list.length; step++) {
+        const cand = list[(seed + step) % list.length]?.url || '';
+        if (cand && !used.has(cand)) {
+          chosen = cand;
+          break;
+        }
+      }
+      if (chosen) break;
+    }
+
+    if (!chosen) {
+      // Absolute fallback if view has more items than unique stock photos
+      const primaryList = pool[primaryCat] || pool.politics || [];
+      if (primaryList.length) {
+        chosen = primaryList[seed % primaryList.length]?.url || '';
+      }
+    }
+
+    if (chosen) {
+      used.add(chosen);
+      map.set(it.id, chosen);
+    }
+  }
+
+  state.resolvedImageMap = map;
+}
+
+function getItemImage(item) {
+  if (state.resolvedImageMap && state.resolvedImageMap.has(item.id)) {
+    return state.resolvedImageMap.get(item.id);
+  }
+  if (item.image) return item.image;
+  if (item.tab === 'top') {
+    const cat = detectPhotoCategory(item);
+    const list = (state.stockPhotos && state.stockPhotos[cat]) || [];
+    if (list.length) return list[stableHashInt(item.id) % list.length]?.url || '';
+  }
+  return '';
+}
+
+function getNextUnusedStockPhoto(item, failedUrl) {
+  if (!item || item.tab !== 'top') return '';
+  const cat = detectPhotoCategory(item);
+  const list = (state.stockPhotos && state.stockPhotos[cat]) || [];
+  const used = new Set(state.resolvedImageMap ? state.resolvedImageMap.values() : []);
+  if (failedUrl) used.add(failedUrl);
+  for (const entry of list) {
+    if (entry.url && !used.has(entry.url)) return entry.url;
+  }
+  return '';
+}
+
+function getFallbackImage(item) {
+  return getNextUnusedStockPhoto(item, item?.image || '');
+}
+
+const state = {
+  mode: 'static',
+  tabs: [],
+  topDirectory: [],
+  sources: [],
+  sourceStatus: [],
+  items: [],
+  customItems: [],
+  generatedAt: '',
+  activeTab: localStorage.getItem(STORAGE.tab) || 'sol',
+  bookmarkMode: false,
+  selectedSourceId: null,
+  langFilter: 'all',
+  translateForeign: localStorage.getItem(STORAGE.translateForeign) === '1',
+  cardTrOverrides: {},
+  searchQuery: '',
+  viewMode: localStorage.getItem(STORAGE.view) || 'magazine',
+  visibleCount: PAGE_SIZE,
+  drawerTab: 'all',
+  disabledSources: new Set(readJsonStorage(STORAGE.disabledSources, [])),
+  bookmarks: readJsonStorage(STORAGE.bookmarks, {}),
+  readIds: new Set(readJsonStorage(STORAGE.readIds, [])),
+  customSources: readJsonStorage(STORAGE.customSources, []),
+  dirCollapsed: localStorage.getItem(STORAGE.dirCollapsed) === '1',
+  activeArticle: null,
+  readerLang: 'orig',
+  readerFullParasOrig: null,
+  readerFullParasTr: null,
+  readerSummaryText: '',
+  // Briefing queue (multi-article AI summary + TTS)
+  briefingQueue: [], // array of article objects (max 8)
+  lastBriefingText: '',
+  // TTS & AI status
+  ttsStatus: null,
+  aiStatus: null,
+  speakingArticleId: null,
+  speedIdx: 0,
+  stockPhotos: {},
+  resolvedImageMap: new Map(),
+  autoRefreshMin: Number(localStorage.getItem(STORAGE.autoRefreshMin) ?? '10'),
+  lastFetchAtMs: 0,
+  autoRefreshTimer: null,
+  deferredInstallPrompt: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function readJsonStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJsonStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function escapeHtml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatHeaderDate() {
+  return new Intl.DateTimeFormat('tr-TR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    weekday: 'long',
+  }).format(new Date());
+}
+
+function formatRelativeTime(iso, ts) {
+  const ms = ts ? ts * 1000 : Date.parse(iso || '');
+  if (!ms || Number.isNaN(ms)) return '';
+  const diffSec = Math.floor((Date.now() - ms) / 1000);
+  if (diffSec < 60) return 'az önce';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} dk`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} sa`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} gün`;
+  return new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' }).format(new Date(ms));
+}
+
+function formatFullDate(iso, ts) {
+  const ms = ts ? ts * 1000 : Date.parse(iso || '');
+  if (!ms || Number.isNaN(ms)) return '';
+  return new Intl.DateTimeFormat('tr-TR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(ms));
+}
+
+function formatClock(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return '00:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+}
+
+/* ==================== TRANSLATION HELPERS ==================== */
+function isForeign(item) {
+  return (item.lang || 'tr') !== 'tr';
+}
+
+function hasTranslation(item) {
+  return Boolean(item.titleTr || item.summaryTr);
+}
+
+function shouldShowTr(item) {
+  if (!isForeign(item)) return false;
+  if (Object.prototype.hasOwnProperty.call(state.cardTrOverrides, item.id)) {
+    return state.cardTrOverrides[item.id];
+  }
+  return state.translateForeign;
+}
+
+function getDisplayTitle(item) {
+  if (shouldShowTr(item) && item.titleTr) return item.titleTr;
+  return item.title;
+}
+
+function getDisplaySummary(item) {
+  if (shouldShowTr(item) && item.summaryTr) return item.summaryTr;
+  return item.summary || '';
+}
+
+async function translateLiveOnDemand(texts, sourceLang = 'auto') {
+  if (state.mode === 'android' && window.KupurAndroid && typeof window.KupurAndroid.translateJson === 'function') {
+    try {
+      const raw = window.KupurAndroid.translateJson(JSON.stringify(texts));
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      return null;
+    }
+  }
+  if (state.mode !== 'local') return null;
+  try {
+    const res = await fetch('./api/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ texts, sourceLang }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.ok && Array.isArray(data.translations)) return data.translations;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function toggleCardTranslation(item) {
+  const next = !shouldShowTr(item);
+  if (next && !hasTranslation(item) && state.mode === 'local') {
+    showToast('Türkçeye çevriliyor...');
+    const res = await translateLiveOnDemand([item.title, item.summary || ''], item.lang || 'en');
+    if (res) {
+      item.titleTr = res[0] || item.title;
+      item.summaryTr = res[1] || item.summary;
+    }
+  }
+  state.cardTrOverrides[item.id] = next;
+  renderFeed();
+}
+
+/* ==================== POCKET TTS AUDIO PLAYER (female_3) ==================== */
+function showAudioBar(titleText, loading = false) {
+  const bar = $('audio-bar');
+  bar.classList.remove('hidden');
+  document.body.classList.add('has-audio-bar');
+  $('audio-title').textContent = titleText;
+  $('audio-play-btn').disabled = loading;
+  if (loading) {
+    $('audio-cur').textContent = '--:--';
+    $('audio-dur').textContent = '--:--';
+    $('audio-seek').value = '0';
+    $('audio-download-btn').classList.add('hidden');
+  }
+}
+
+function syncAudioPlayIcons(playing) {
+  const btn = $('audio-play-btn');
+  btn.querySelector('.icon-play').classList.toggle('hidden', playing);
+  btn.querySelector('.icon-pause').classList.toggle('hidden', !playing);
+}
+
+function playAudioUrl(audioUrl, label) {
+  const audio = $('audio-el');
+  showAudioBar(label, false);
+  audio.src = audioUrl;
+  audio.playbackRate = PLAYBACK_SPEEDS[state.speedIdx];
+  const dl = $('audio-download-btn');
+  dl.href = audioUrl;
+  dl.classList.remove('hidden');
+  audio.play().catch(() => {
+    syncAudioPlayIcons(false);
+    showToast('Oynatmak için oynat düğmesine dokunun');
+  });
+}
+
+async function speakTextWithPocketTTS(text, label, articleId = null) {
+  const clean = (text || '').trim();
+  if (!clean) {
+    showToast('Seslendirilecek metin bulunamadı');
+    return;
+  }
+
+  if (state.mode !== 'local') {
+    if (window.KupurAndroid && typeof window.KupurAndroid.speakTurkish === 'function') {
+      window.KupurAndroid.speakTurkish(clean);
+      showAudioBar(label, false);
+      showToast('Sesli okuma başlatıldı');
+      return;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = 'tr-TR';
+      window.speechSynthesis.speak(utter);
+      showToast('Sesli okuma başlatıldı');
+    } else {
+      showToast('Sesli okuma şu an kullanılamıyor');
+    }
+    return;
+  }
+
+  state.speakingArticleId = articleId;
+  renderFeed();
+  showAudioBar(`Ses hazırlanıyor: ${label}`, true);
+
+  try {
+    const res = await fetch('./api/tts/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: clean, voice: 'female_3', emotion: 'sakin' }),
+    });
+    const data = await res.json();
+    if (!data.ok || !data.audioUrl) {
+      showAudioBar('Seslendirme şu an başlatılamadı', false);
+      showToast('Seslendirme başlatılamadı');
+      state.speakingArticleId = null;
+      renderFeed();
+      return;
+    }
+    playAudioUrl(data.audioUrl, label);
+  } catch (err) {
+    showAudioBar('Bağlantı kurulamadı', false);
+    showToast('Bağlantı kurulamadı');
+    state.speakingArticleId = null;
+    renderFeed();
+  }
+}
+
+async function speakArticle(article, fullTextOverride = null) {
+  const title = isForeign(article) && article.titleTr ? article.titleTr : article.title;
+  const body =
+    fullTextOverride ||
+    (isForeign(article) && article.summaryTr ? article.summaryTr : article.summary) ||
+    '';
+  const script = body && !body.toLowerCase().startsWith(title.toLowerCase().slice(0, 28))
+    ? `${article.sourceName}. ${title}. ${body}`
+    : `${article.sourceName}. ${body || title}`;
+  await speakTextWithPocketTTS(script, `${article.sourceName} — ${title}`, article.id);
+}
+
+function initAudioControls() {
+  const audio = $('audio-el');
+  const seek = $('audio-seek');
+
+  $('audio-play-btn').addEventListener('click', () => {
+    if (!audio.src) return;
+    if (audio.paused) audio.play().catch(() => {});
+    else audio.pause();
+  });
+
+  audio.addEventListener('play', () => syncAudioPlayIcons(true));
+  audio.addEventListener('pause', () => syncAudioPlayIcons(false));
+  audio.addEventListener('ended', () => {
+    syncAudioPlayIcons(false);
+    state.speakingArticleId = null;
+    renderFeed();
+  });
+
+  audio.addEventListener('loadedmetadata', () => {
+    $('audio-dur').textContent = formatClock(audio.duration);
+    seek.max = String(audio.duration || 100);
+  });
+
+  audio.addEventListener('timeupdate', () => {
+    $('audio-cur').textContent = formatClock(audio.currentTime);
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      seek.value = String(audio.currentTime);
+    }
+  });
+
+  seek.addEventListener('input', () => {
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      audio.currentTime = Number(seek.value);
+    }
+  });
+
+  $('audio-speed-btn').addEventListener('click', () => {
+    state.speedIdx = (state.speedIdx + 1) % PLAYBACK_SPEEDS.length;
+    const rate = PLAYBACK_SPEEDS[state.speedIdx];
+    audio.playbackRate = rate;
+    $('audio-speed-btn').textContent = `${rate.toFixed(rate % 1 === 0 ? 1 : 2)}×`;
+  });
+
+  $('audio-close-btn').addEventListener('click', () => {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    $('audio-bar').classList.add('hidden');
+    document.body.classList.remove('has-audio-bar');
+    state.speakingArticleId = null;
+    renderFeed();
+  });
+}
+
+/* ==================== MULTI-ARTICLE AI BRIEFING (SESLİ ÖZET MASASI) ==================== */
+function isInBriefingQueue(articleId) {
+  return state.briefingQueue.some((a) => a.id === articleId);
+}
+
+function toggleBriefingQueue(article) {
+  const idx = state.briefingQueue.findIndex((a) => a.id === article.id);
+  if (idx >= 0) {
+    state.briefingQueue.splice(idx, 1);
+    showToast('Sesli özet listesinden çıkarıldı');
+  } else {
+    if (state.briefingQueue.length >= 8) {
+      showToast('En fazla 8 haber tek bültende birleştirilebilir');
+      return;
+    }
+    state.briefingQueue.push(article);
+    showToast(`Sesli özet listesine eklendi (${state.briefingQueue.length})`);
+  }
+  renderBriefingBadge();
+  syncReaderQueueBtn();
+  renderFeed();
+  if (!$('briefing-overlay').classList.contains('hidden')) {
+    renderBriefingDrawer();
+  }
+}
+
+function renderBriefingBadge() {
+  const cnt = state.briefingQueue.length;
+  const badge = $('briefing-count');
+  badge.textContent = String(cnt);
+  badge.classList.toggle('hidden', cnt === 0);
+}
+
+function openBriefingDrawer() {
+  renderBriefingDrawer();
+  $('briefing-overlay').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function renderBriefingDrawer() {
+  const box = $('briefing-queue');
+  if (!state.briefingQueue.length) {
+    box.innerHTML = `
+      <div class="briefing-empty">
+        Henüz haber seçmediniz.<br/>
+        Haber kartlarındaki <strong>+</strong> simgesiyle dilediğiniz haberleri ekleyebilir veya yukarıdan <strong>"Aktif Sekmeden İlk 5 Haberi Seç"</strong> diyebilirsiniz.
+      </div>
+    `;
+  } else {
+    box.innerHTML = state.briefingQueue
+      .map(
+        (art, i) => `
+          <div class="briefing-item">
+            <div>
+              <div class="briefing-item-src">0${i + 1} · ${escapeHtml(art.sourceName)}</div>
+              <div class="briefing-item-title">${escapeHtml(getDisplayTitle(art))}</div>
+            </div>
+            <button type="button" class="delete-custom-btn" data-remove-briefing="${escapeHtml(art.id)}">Çıkar</button>
+          </div>
+        `
+      )
+      .join('');
+
+    box.querySelectorAll('[data-remove-briefing]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.removeBriefing;
+        state.briefingQueue = state.briefingQueue.filter((a) => a.id !== id);
+        renderBriefingBadge();
+        renderBriefingDrawer();
+        renderFeed();
+      });
+    });
+  }
+
+  const disabled = state.briefingQueue.length === 0;
+  $('btn-gen-summary').disabled = disabled;
+  $('btn-gen-and-speak').disabled = disabled;
+}
+
+async function runMultiBriefing(andSpeak) {
+  if (!state.briefingQueue.length) {
+    showToast('Önce özetlenecek haberleri seçin');
+    return;
+  }
+  if (state.mode !== 'local') {
+    // Android native standalone fallback: clean client-side briefing from loaded articles
+    const summaryText = buildClientBriefing(state.briefingQueue);
+    state.lastBriefingText = summaryText;
+    const resultBox = $('briefing-result-box');
+    $('briefing-engine-label').textContent = `SESLİ ÖZET BÜLTENİ · ${state.briefingQueue.length} HABER`;
+    $('briefing-result-text').innerHTML = summaryText
+      .split(/\n+/)
+      .filter(Boolean)
+      .map((p) => `<p>${escapeHtml(p)}</p>`)
+      .join('');
+    $('briefing-note').classList.add('hidden');
+    resultBox.classList.remove('hidden');
+    if (andSpeak) {
+      speakTextWithPocketTTS(summaryText, `Sesli Özet Bülten (${state.briefingQueue.length} haber)`);
+    }
+    return;
+  }
+
+  const btn1 = $('btn-gen-summary');
+  const btn2 = $('btn-gen-and-speak');
+  const prev1 = btn1.textContent;
+  const prev2 = btn2.textContent;
+  btn1.disabled = true;
+  btn2.disabled = true;
+  btn2.textContent = andSpeak ? 'Özetleniyor ve seslendiriliyor...' : 'Özet hazırlanıyor...';
+
+  if (andSpeak) {
+    showAudioBar(`Özet bülten hazırlanıyor (${state.briefingQueue.length} haber)...`, true);
+  }
+
+  try {
+    const res = await fetch('./api/summarize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        articles: state.briefingQueue,
+        speak: andSpeak,
+        voice: 'female_3',
+        emotion: 'sakin',
+      }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      showToast(data.error || 'Özet oluşturulamadı');
+      if (andSpeak) showAudioBar('Özet oluşturulamadı', false);
+      return;
+    }
+
+    state.lastBriefingText = data.summary || '';
+    const resultBox = $('briefing-result-box');
+    $('briefing-engine-label').textContent = `SESLİ ÖZET BÜLTENİ · ${data.articleCount} HABER`;
+    const paras = state.lastBriefingText.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+    $('briefing-result-text').innerHTML = paras.map((p) => `<p>${escapeHtml(p)}</p>`).join('');
+    $('briefing-note').classList.add('hidden');
+    resultBox.classList.remove('hidden');
+
+    if (andSpeak && data.audio) {
+      if (data.audio.ok && data.audio.audioUrl) {
+        playAudioUrl(data.audio.audioUrl, `Sesli Özet Bülten (${data.articleCount} haber)`);
+      } else {
+        showAudioBar('Seslendirme şu an başlatılamadı', false);
+        showToast('Seslendirme şu an başlatılamadı');
+      }
+    }
+  } catch {
+    showToast('Özet servisine ulaşılamadı');
+    if (andSpeak) showAudioBar('Bağlantı hatası', false);
+  } finally {
+    btn1.disabled = false;
+    btn2.disabled = false;
+    btn1.textContent = prev1;
+    btn2.textContent = prev2;
+  }
+}
+
+/* ==================== THEME ==================== */
+function initTheme() {
+  const saved = localStorage.getItem(STORAGE.theme);
+  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  applyTheme(saved || (prefersDark ? 'dark' : 'light'));
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem(STORAGE.theme, theme);
+  const meta = $('meta-theme-color');
+  if (meta) meta.content = theme === 'dark' ? '#111110' : '#F4F0E6';
+}
+
+async function loadStockPhotos() {
+  try {
+    const res = await fetch('./data/stock_photos.json', { cache: 'no-cache' });
+    if (res.ok) {
+      state.stockPhotos = await res.json();
+    }
+  } catch {
+    state.stockPhotos = {};
+  }
+}
+
+function configureAutoRefreshTimer() {
+  if (state.autoRefreshTimer) {
+    clearInterval(state.autoRefreshTimer);
+    state.autoRefreshTimer = null;
+  }
+  const mins = Number(state.autoRefreshMin || 0);
+  if (mins > 0) {
+    state.autoRefreshTimer = setInterval(() => {
+      if (!document.hidden) {
+        loadFeeds(true, { silent: true });
+      }
+    }, mins * 60 * 1000);
+  }
+}
+
+/* ==================== DATA LOADING ==================== */
+async function loadFeeds(forceRefresh = false, opts = {}) {
+  const silent = Boolean(opts && opts.silent);
+  const refreshBtn = $('btn-refresh');
+  if (!silent) refreshBtn.classList.add('spinning');
+  if (!state.items.length && !silent) renderSkeleton();
+
+  const prevIds = new Set(state.items.map((it) => it.id));
+
+  let payload = null;
+  // 1. Native Android APK live internet bridge (direct RSS + HD photos + translation, no server needed)
+  if (window.KupurAndroid && typeof window.KupurAndroid.getFeedsJson === 'function') {
+    try {
+      const raw = window.KupurAndroid.getFeedsJson(Boolean(forceRefresh));
+      if (raw) {
+        payload = JSON.parse(raw);
+        state.mode = 'android';
+      }
+    } catch (err) {
+      console.error('Android bridge load failed:', err);
+    }
+  }
+
+  // 2. Native Windows desktop / local Python API
+  if (!payload) {
+    try {
+      const apiUrl = forceRefresh ? './api/feeds?refresh=1' : './api/feeds';
+      const res = await fetch(apiUrl, { cache: 'no-store' });
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        payload = await res.json();
+        state.mode = 'local';
+      }
+    } catch {
+      // fallback below
+    }
+  }
+
+  if (!payload) {
+    try {
+      const res = await fetch(`./data/feeds.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) {
+        payload = await res.json();
+        state.mode = 'static';
+      }
+    } catch (err) {
+      console.error('Static feed load failed:', err);
+    }
+  }
+
+  refreshBtn.classList.remove('spinning');
+
+  if (!payload) {
+    $('feed-region').innerHTML = `
+      <div class="empty-state">
+        <h2>Akışa ulaşılamadı</h2>
+        <p>İnternet bağlantınızı veya yerel sunucuyu kontrol edip yenilemeyi deneyin.</p>
+        <button type="button" class="outline-btn" id="btn-retry-load">Tekrar Dene</button>
+      </div>
+    `;
+    $('btn-retry-load')?.addEventListener('click', () => loadFeeds(true));
+    return;
+  }
+
+  state.tabs = payload.tabs || [];
+  state.topDirectory = payload.topDirectory || [];
+  state.sources = payload.sources || [];
+  state.sourceStatus = payload.sourceStatus || [];
+  state.items = payload.items || [];
+  state.generatedAt = payload.generatedAt || '';
+  state.lastFetchAtMs = Date.now();
+
+  if (!state.tabs.some((t) => t.id === state.activeTab) && state.tabs.length) {
+    state.activeTab = state.tabs[0].id;
+  }
+
+  await refreshCustomSources();
+
+  if (state.mode === 'local') {
+    loadServerStatus();
+  }
+
+  renderAll();
+  if (forceRefresh) {
+    if (silent) {
+      const added = state.items.filter((it) => !prevIds.has(it.id)).length;
+      if (added > 0) showToast(`${added} yeni haber akışa eklendi`);
+    } else {
+      showToast('Küpür akışı güncellendi');
+    }
+  }
+}
+
+async function refreshCustomSources() {
+  if (!state.customSources.length || state.mode !== 'local') {
+    state.customItems = [];
+    return;
+  }
+  const collected = [];
+  await Promise.all(
+    state.customSources.map(async (src) => {
+      try {
+        const res = await fetch('./api/custom-feed', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(src),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.ok && Array.isArray(data.items)) collected.push(...data.items);
+          if (data.status) {
+            const idx = state.sourceStatus.findIndex((s) => s.id === src.id);
+            if (idx >= 0) state.sourceStatus[idx] = data.status;
+            else state.sourceStatus.push(data.status);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    })
+  );
+  state.customItems = collected;
+}
+
+async function loadServerStatus() {
+  try {
+    const res = await fetch('./api/health');
+    if (!res.ok) return;
+    const data = await res.json();
+    state.ttsStatus = data.tts || null;
+    state.aiStatus = data.ai || null;
+    const box = $('lan-urls');
+    if (data.lanUrls && data.lanUrls.length) {
+      box.innerHTML =
+        `<div>Aynı Wi-Fi'deki Android telefondan açın:</div>` +
+        data.lanUrls.map((u) => `<div><strong>${escapeHtml(u)}</strong></div>`).join('');
+      box.classList.remove('hidden');
+    }
+    syncAiSettingsUi();
+  } catch {
+    // ignore
+  }
+}
+
+function syncAiSettingsUi() {
+  if (state.aiStatus) {
+    $('ai-provider-select').value = state.aiStatus.provider || 'builtin';
+    if (state.aiStatus.model) $('ai-model-input').value = state.aiStatus.model;
+    if (state.aiStatus.openaiBaseUrl) $('ai-openai-base').value = state.aiStatus.openaiBaseUrl;
+    toggleAiProviderRows();
+    const hint = $('ai-settings-hint');
+    if (state.aiStatus.provider === 'gemini' && state.aiStatus.hasGeminiKey) {
+      hint.textContent = 'Google Gemini aktif.';
+    } else if (state.aiStatus.provider === 'openai') {
+      hint.textContent = 'Özel yapay zekâ bağlantısı aktif.';
+    } else {
+      hint.textContent = 'Standart özetleme hazır.';
+    }
+  }
+}
+
+function buildClientBriefing(articles) {
+  if (articles.length === 1) {
+    const a = articles[0];
+    const t = isForeign(a) && a.titleTr ? a.titleTr : a.title;
+    const s = isForeign(a) && a.summaryTr ? a.summaryTr : (a.summary || '');
+    return `${a.sourceName} kaynaklı haberin özeti: ${t}. ${s}`.trim();
+  }
+  const leads = ['İlk olarak', 'İkinci haberimiz', 'Bir diğer başlık', 'Sıradaki haber', 'Devamında', 'Ayrıca', 'Son olarak'];
+  const lines = [`Günün seçili ${articles.length} haberinin öne çıkan başlıkları şöyle.`];
+  articles.forEach((a, idx) => {
+    const t = isForeign(a) && a.titleTr ? a.titleTr : a.title;
+    const s = isForeign(a) && a.summaryTr ? a.summaryTr : (a.summary || '');
+    const lead = idx === articles.length - 1 && articles.length > 2 ? 'Son olarak' : leads[Math.min(idx, leads.length - 2)];
+    lines.push(`${lead} ${a.sourceName} gündeminden aktarıyoruz. ${t}. ${s}`.trim());
+  });
+  return lines.join('\n\n');
+}
+
+function toggleAiProviderRows() {
+  const val = $('ai-provider-select').value;
+  $('ai-gemini-row').classList.toggle('hidden', val !== 'gemini');
+  $('ai-openai-row').classList.toggle('hidden', val !== 'openai');
+}
+
+/* ==================== COMPUTED DATA ==================== */
+function getAllSources() {
+  return [...state.sources, ...state.customSources];
+}
+
+function getAllItems() {
+  const combined = [...state.items, ...state.customItems];
+  combined.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  return combined;
+}
+
+function getTabItemCount(tabId) {
+  return getAllItems().filter(
+    (it) => it.tab === tabId && !state.disabledSources.has(it.sourceId)
+  ).length;
+}
+
+function getFilteredItems() {
+  let list;
+  if (state.bookmarkMode) {
+    list = Object.values(state.bookmarks).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+  } else {
+    list = getAllItems().filter(
+      (it) => it.tab === state.activeTab && !state.disabledSources.has(it.sourceId)
+    );
+  }
+
+  if (state.selectedSourceId && !state.bookmarkMode) {
+    list = list.filter((it) => it.sourceId === state.selectedSourceId);
+  }
+
+  if (!state.bookmarkMode && state.activeTab === 'dunya' && state.langFilter !== 'all') {
+    list = list.filter((it) => (it.lang || 'tr') === state.langFilter);
+  }
+
+  const q = state.searchQuery.trim().toLocaleLowerCase('tr-TR');
+  if (q) {
+    list = list.filter((it) => {
+      const hay = `${it.title} ${it.titleTr || ''} ${it.summary} ${it.summaryTr || ''} ${it.sourceName} ${it.sourceFullName} ${it.author || ''}`.toLocaleLowerCase('tr-TR');
+      return hay.includes(q);
+    });
+  }
+
+  return list;
+}
+
+/* ==================== RENDERING ==================== */
+function renderAll() {
+  const activeSrcCount = getAllSources().filter((s) => !state.disabledSources.has(s.id)).length;
+  const edCnt = $('edition-sources-count');
+  if (edCnt) edCnt.textContent = `${activeSrcCount} KAYNAK`;
+
+  renderBookmarkBadge();
+  renderBriefingBadge();
+  renderTabs();
+  renderSectionHeader();
+  renderTopDirectory();
+  renderSourceStrip();
+  renderFeed();
+}
+
+function renderBookmarkBadge() {
+  const count = Object.keys(state.bookmarks).length;
+  const badge = $('bookmark-count');
+  badge.textContent = count > 99 ? '99+' : String(count);
+  badge.classList.toggle('hidden', count === 0);
+  $('btn-bookmarks').classList.toggle('active', state.bookmarkMode);
+}
+
+function renderTabs() {
+  const desktop = $('desktop-tabs');
+  const mobile = $('mobile-tabs');
+
+  desktop.innerHTML = state.tabs
+    .map((tab, i) => {
+      const active = !state.bookmarkMode && state.activeTab === tab.id;
+      const cnt = getTabItemCount(tab.id);
+      if (tab.id === 'top') {
+        return `
+          <button type="button" class="tab-btn tab-btn-top ${active ? 'active' : ''}" data-tab="top">
+            <img src="./icons/top-logo.svg" alt="" class="tab-top-logo" />
+            <span>${escapeHtml(tab.label)}</span>
+            <span class="tab-count">${cnt}</span>
+          </button>
+        `;
+      }
+      return `
+        <button type="button" class="tab-btn ${active ? 'active' : ''}" data-tab="${escapeHtml(tab.id)}">
+          <span class="tab-num">0${i + 1}</span>
+          <span>${escapeHtml(tab.label)}</span>
+          <span class="tab-count">${cnt}</span>
+        </button>
+      `;
+    })
+    .join('');
+
+  mobile.innerHTML = state.tabs
+    .map((tab) => {
+      const active = !state.bookmarkMode && state.activeTab === tab.id;
+      if (tab.id === 'top') {
+        return `
+          <button type="button" class="mobile-tab-btn mobile-tab-btn-top ${active ? 'active' : ''}" data-tab="top">
+            <img src="./icons/top-logo.svg" alt="" class="tab-top-logo" />
+            <span>${escapeHtml(tab.shortLabel || tab.label)}</span>
+          </button>
+        `;
+      }
+      return `
+        <button type="button" class="mobile-tab-btn ${active ? 'active' : ''}" data-tab="${escapeHtml(tab.id)}">
+          ${TAB_ICONS[tab.id] || ''}
+          <span>${escapeHtml(tab.shortLabel || tab.label)}</span>
+        </button>
+      `;
+    })
+    .join('');
+
+  desktop.querySelectorAll('[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => selectTab(btn.dataset.tab));
+  });
+  mobile.querySelectorAll('[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => selectTab(btn.dataset.tab));
+  });
+}
+
+function renderSectionHeader() {
+  const kicker = $('section-kicker');
+  const heading = $('section-heading');
+  const sub = $('section-sub');
+  const langWrap = $('lang-filter');
+  const trCtrl = $('translate-control');
+  const topLogo = $('section-top-logo');
+
+  document.body.dataset.section = state.bookmarkMode ? 'bookmarks' : state.activeTab;
+
+  if (state.bookmarkMode) {
+    kicker.textContent = 'KİŞİSEL ARŞİV';
+    heading.textContent = 'Küpürlerim';
+    sub.textContent = 'Sonra okumak için sakladığınız haber ve yazılar.';
+    langWrap.classList.add('hidden');
+    trCtrl.classList.add('hidden');
+    if (topLogo) topLogo.classList.add('hidden');
+  } else {
+    const idx = state.tabs.findIndex((t) => t.id === state.activeTab);
+    const tab = state.tabs[idx];
+    const isTop = state.activeTab === 'top';
+    kicker.textContent = isTop ? 'ÖZEL BÖLÜM · TOPLUMSAL ÖZGÜRLÜK PARTİSİ' : `BÖLÜM 0${idx >= 0 ? idx + 1 : 1}`;
+    heading.textContent = tab ? tab.label : 'Akış';
+    sub.textContent = tab ? tab.description : '';
+    const isWorld = state.activeTab === 'dunya';
+    langWrap.classList.toggle('hidden', !isWorld);
+    trCtrl.classList.toggle('hidden', !isWorld);
+    if (topLogo) topLogo.classList.toggle('hidden', !isTop);
+  }
+
+  $('view-magazine').classList.toggle('active', state.viewMode === 'magazine');
+  $('view-list').classList.toggle('active', state.viewMode === 'list');
+  $('tr-mode-orig').classList.toggle('active', !state.translateForeign);
+  $('tr-mode-tr').classList.toggle('active', state.translateForeign);
+
+  langWrap.querySelectorAll('[data-lang]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.lang === state.langFilter);
+  });
+}
+
+function renderTopDirectory() {
+  const wrap = $('top-directory');
+  const grid = $('top-dir-grid');
+  const toggleBtn = $('btn-toggle-dir');
+
+  if (state.bookmarkMode || state.activeTab !== 'top' || !state.topDirectory.length) {
+    wrap.classList.add('hidden');
+    return;
+  }
+
+  wrap.classList.remove('hidden');
+  grid.classList.toggle('hidden', state.dirCollapsed);
+  toggleBtn.textContent = state.dirCollapsed ? 'Alanları Göster' : 'Gizle';
+
+  grid.innerHTML = state.topDirectory
+    .map((entry) => {
+      const selected = state.selectedSourceId === entry.id;
+      const links = (entry.socials || [])
+        .map(
+          (s) =>
+            `<a class="ext-pill" href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.label)} ↗</a>`
+        )
+        .join('');
+      return `
+        <div class="top-dir-card ${selected ? 'selected' : ''}">
+          <div class="top-dir-card-top">
+            <button type="button" class="top-dir-name" data-filter-source="${escapeHtml(entry.id)}">${escapeHtml(entry.name)}</button>
+            <span class="top-dir-area">${escapeHtml(entry.area)}</span>
+          </div>
+          <p class="top-dir-desc">${escapeHtml(entry.description)}</p>
+          <div class="top-dir-links">${links}</div>
+        </div>
+      `;
+    })
+    .join('');
+
+  grid.querySelectorAll('[data-filter-source]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sid = btn.dataset.filterSource;
+      state.selectedSourceId = state.selectedSourceId === sid ? null : sid;
+      state.visibleCount = PAGE_SIZE;
+      renderTopDirectory();
+      renderSourceStrip();
+      renderFeed();
+    });
+  });
+}
+
+function updateStripArrows() {
+  const strip = $('source-strip');
+  const leftBtn = $('strip-arrow-left');
+  const rightBtn = $('strip-arrow-right');
+  if (!strip || !leftBtn || !rightBtn) return;
+  const maxScroll = strip.scrollWidth - strip.clientWidth;
+  if (maxScroll <= 4) {
+    leftBtn.classList.add('hidden');
+    rightBtn.classList.add('hidden');
+    return;
+  }
+  leftBtn.classList.toggle('hidden', strip.scrollLeft <= 4);
+  rightBtn.classList.toggle('hidden', strip.scrollLeft >= maxScroll - 4);
+}
+
+function renderSourceStrip() {
+  const strip = $('source-strip');
+  if (state.bookmarkMode) {
+    strip.innerHTML = '';
+    updateStripArrows();
+    return;
+  }
+
+  const allItems = getAllItems();
+  let tabSources = getAllSources().filter(
+    (s) => s.tab === state.activeTab && !state.disabledSources.has(s.id)
+  );
+  if (state.activeTab === 'dunya' && state.langFilter !== 'all') {
+    tabSources = tabSources.filter((s) => (s.lang || 'tr') === state.langFilter);
+    if (state.selectedSourceId && !tabSources.some((s) => s.id === state.selectedSourceId)) {
+      state.selectedSourceId = null;
+    }
+  }
+
+  const countMap = {};
+  for (const it of allItems) {
+    if (it.tab === state.activeTab) {
+      countMap[it.sourceId] = (countMap[it.sourceId] || 0) + 1;
+    }
+  }
+
+  const totalTab = tabSources.reduce((acc, s) => acc + (countMap[s.id] || 0), 0);
+  const chips = [
+    `<button type="button" class="source-chip ${!state.selectedSourceId ? 'active' : ''}" data-source="">
+      <span>Tümü</span>
+      <span class="source-chip-count">${totalTab}</span>
+    </button>`,
+  ];
+
+  for (const src of tabSources) {
+    const cnt = countMap[src.id] || 0;
+    const active = state.selectedSourceId === src.id;
+    chips.push(
+      `<button type="button" class="source-chip ${active ? 'active' : ''}" data-source="${escapeHtml(src.id)}">
+        <span>${escapeHtml(src.shortName || src.name)}</span>
+        <span class="source-chip-count">${cnt}</span>
+      </button>`
+    );
+  }
+
+  strip.innerHTML = chips.join('');
+  strip.querySelectorAll('[data-source]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sid = btn.dataset.source || null;
+      state.selectedSourceId = state.selectedSourceId === sid ? null : sid;
+      state.visibleCount = PAGE_SIZE;
+      renderTopDirectory();
+      renderSourceStrip();
+      renderFeed();
+    });
+  });
+  requestAnimationFrame(updateStripArrows);
+}
+
+function renderFeed() {
+  const region = $('feed-region');
+  const loadMoreWrap = $('load-more-wrap');
+  const items = getFilteredItems();
+
+  const statusText = $('status-text');
+  const statusUpdated = $('status-updated');
+  if (state.bookmarkMode) {
+    statusText.textContent = `${items.length} kayıtlı küpür`;
+  } else {
+    const qNote = state.searchQuery.trim() ? ` · "${state.searchQuery.trim()}" araması` : '';
+    const trNote = state.activeTab === 'dunya' && state.translateForeign ? ' · Türkçe çeviri aktif' : '';
+    statusText.textContent = `${items.length} haber listeleniyor${qNote}${trNote}`;
+  }
+  if (state.generatedAt) {
+    const rel = formatRelativeTime(state.generatedAt);
+    statusUpdated.textContent = `Güncelleme: ${rel || 'şimdi'}`;
+  }
+
+  if (!items.length) {
+    loadMoreWrap.classList.add('hidden');
+    region.innerHTML = state.bookmarkMode
+      ? `<div class="empty-state"><h2>Henüz saklanmış küpür yok</h2><p>Haber kartlarındaki yer imi simgesine dokunarak yazıları daha sonra okumak üzere saklayabilirsiniz.</p></div>`
+      : `<div class="empty-state"><h2>Bu filtreyle eşleşen haber bulunamadı</h2><p>Farklı bir kaynak seçebilir, aramayı temizleyebilir veya Kaynaklar panelinden yeni akış ekleyebilirsiniz.</p></div>`;
+    return;
+  }
+
+  const slice = items.slice(0, state.visibleCount);
+  assignDistinctContextualPhotos(slice);
+  const showFrontPage =
+    state.viewMode === 'magazine' &&
+    !state.bookmarkMode &&
+    !state.searchQuery.trim() &&
+    slice.length >= 4;
+
+  let html = '';
+
+  if (state.viewMode === 'list') {
+    html = `<div class="feed-list">${slice.map((item) => renderListRow(item)).join('')}</div>`;
+  } else {
+    let gridItems = slice;
+    if (showFrontPage) {
+      const photoIdx = slice.slice(0, 8).findIndex((it) => Boolean(getItemImage(it)));
+      const ordered = [...slice];
+      if (photoIdx > 0) {
+        const [picked] = ordered.splice(photoIdx, 1);
+        ordered.unshift(picked);
+      }
+      const lead = ordered[0];
+      const rail = ordered.slice(1, 4);
+      gridItems = ordered.slice(4);
+      html += renderFrontPage(lead, rail);
+      if (gridItems.length) {
+        html += `<div class="fold-divider"><span class="fold-label">AKIŞTAN KÜPÜRLER</span></div>`;
+      }
+    }
+    if (gridItems.length) {
+      html += `<div class="feed-grid">${gridItems.map((item) => renderGridCard(item)).join('')}</div>`;
+    }
+  }
+
+  region.innerHTML = html;
+
+  // Quality guard + YouTube HD fallback + TÖP editorial visual fallback + hide broken/low-res images
+  region.querySelectorAll('img[data-news-img]').forEach((img) => {
+    const dropImage = () => {
+      const fb = img.dataset.fallbackImg || '';
+      if (fb && !img.dataset.fbTried && img.getAttribute('src') !== fb) {
+        img.dataset.fbTried = '1';
+        img.src = fb;
+        return;
+      }
+      const wrap = img.closest('.card-media, .front-lead-media, .rail-thumb, .list-thumb');
+      const card = img.closest('.news-card, .front-lead');
+      if (wrap) wrap.remove();
+      if (card) card.classList.add('no-media');
+    };
+    const tryFallbackOrDrop = () => {
+      const src = img.getAttribute('src') || '';
+      if (src.includes('maxresdefault.jpg') && !img.dataset.ytTried) {
+        img.dataset.ytTried = '1';
+        img.src = src.replace('maxresdefault.jpg', 'sddefault.jpg');
+        return;
+      }
+      dropImage();
+    };
+    img.addEventListener('error', tryFallbackOrDrop);
+    img.addEventListener('load', () => {
+      const isLead = Boolean(img.closest('.front-lead-media'));
+      const src = img.getAttribute('src') || '';
+      if (src.includes('maxresdefault.jpg') && img.naturalWidth <= 120) {
+        tryFallbackOrDrop();
+        return;
+      }
+      const minW = isLead ? 600 : 420;
+      if (img.naturalWidth > 0 && img.naturalWidth < minW) {
+        dropImage();
+      }
+    });
+  });
+
+  const itemMap = new Map(slice.map((it) => [it.id, it]));
+  region.querySelectorAll('[data-article-id]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-bookmark-id], [data-tr-toggle-id], [data-speak-id], [data-queue-id]')) return;
+      const art = itemMap.get(el.dataset.articleId);
+      if (art) openReader(art);
+    });
+  });
+
+  region.querySelectorAll('[data-bookmark-id]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const art = itemMap.get(btn.dataset.bookmarkId);
+      if (art) toggleBookmark(art);
+    });
+  });
+
+  region.querySelectorAll('[data-tr-toggle-id]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const art = itemMap.get(btn.dataset.trToggleId);
+      if (art) toggleCardTranslation(art);
+    });
+  });
+
+  region.querySelectorAll('[data-speak-id]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const art = itemMap.get(btn.dataset.speakId);
+      if (art) speakArticle(art);
+    });
+  });
+
+  region.querySelectorAll('[data-queue-id]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const art = itemMap.get(btn.dataset.queueId);
+      if (art) toggleBriefingQueue(art);
+    });
+  });
+
+  const remaining = items.length - slice.length;
+  loadMoreWrap.classList.toggle('hidden', remaining <= 0);
+  if (remaining > 0) {
+    $('btn-load-more').textContent = `Daha fazla küpür göster (${remaining} kaldı)`;
+  }
+}
+
+function bookmarkSvg() {
+  return '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12v17l-6-4-6 4z"/></svg>';
+}
+
+function headphoneSvg() {
+  return '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2h3v4ZM3 15a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2H3v4Z"/></svg>';
+}
+
+function queueSvg(inQueue) {
+  return inQueue
+    ? '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+}
+
+function renderCardAudioButtons(item) {
+  const inQ = isInBriefingQueue(item.id);
+  const speaking = state.speakingArticleId === item.id;
+  return `
+    <button type="button" class="card-icon-btn ${speaking ? 'speaking' : ''}" data-speak-id="${escapeHtml(item.id)}" aria-label="Haberi dinle" title="Haberi Dinle">
+      ${headphoneSvg()}
+    </button>
+    <button type="button" class="card-icon-btn ${inQ ? 'queued' : ''}" data-queue-id="${escapeHtml(item.id)}" aria-label="Sesli özet listesine ekle" title="${inQ ? 'Özet listesinden çıkar' : 'Sesli özet bültenine ekle'}">
+      ${queueSvg(inQ)}
+    </button>
+  `;
+}
+
+function renderTrToggleBtn(item) {
+  if (!isForeign(item)) return '';
+  if (!hasTranslation(item) && state.mode !== 'local') return '';
+  const active = shouldShowTr(item);
+  return `<button type="button" class="tr-pill-btn ${active ? 'active' : ''}" data-tr-toggle-id="${escapeHtml(item.id)}" title="${active ? 'Orijinal metne dön' : 'Türkçeye çevir'}">${active ? 'Orijinal' : 'TR Çevir'}</button>`;
+}
+
+function renderFrontPage(lead, railItems) {
+  const leadRead = state.readIds.has(lead.id);
+  const leadSaved = Boolean(state.bookmarks[lead.id]);
+  const leadRel = formatRelativeTime(lead.publishedAt, lead.timestamp);
+  const leadTitle = getDisplayTitle(lead);
+  const leadSummary = getDisplaySummary(lead);
+  const leadTr = shouldShowTr(lead) && Boolean(lead.titleTr);
+  const leadImg = getItemImage(lead);
+  const leadFb = getFallbackImage(lead);
+
+  const railHtml = railItems
+    .map((item, idx) => {
+      const isRead = state.readIds.has(item.id);
+      const rel = formatRelativeTime(item.publishedAt, item.timestamp);
+      const title = getDisplayTitle(item);
+      const trOn = shouldShowTr(item) && Boolean(item.titleTr);
+      const itemImg = getItemImage(item);
+      const itemFb = getFallbackImage(item);
+      return `
+        <article class="rail-item ${isRead ? 'is-read' : ''}" data-article-id="${escapeHtml(item.id)}">
+          <div class="rail-body">
+            <div class="rail-top-meta">
+              <span class="rail-index">0${idx + 2}</span>
+              <span class="source-label">${escapeHtml(item.sourceName)}</span>
+              ${rel ? `<span>·</span><span class="card-time">${escapeHtml(rel)}</span>` : ''}
+              ${trOn ? '<span class="tr-badge">TR</span>' : ''}
+            </div>
+            <h3 class="rail-title">${escapeHtml(title)}</h3>
+            <div class="card-foot-actions">
+              ${renderTrToggleBtn(item)}
+              ${renderCardAudioButtons(item)}
+            </div>
+          </div>
+          ${itemImg ? `<div class="rail-thumb"><img data-news-img data-fallback-img="${escapeHtml(itemFb)}" src="${escapeHtml(itemImg)}" alt="" loading="eager" referrerpolicy="no-referrer" /></div>` : ''}
+        </article>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="front-page">
+      <article class="front-lead ${leadRead ? 'is-read' : ''} ${leadImg ? '' : 'no-media'}" data-article-id="${escapeHtml(lead.id)}">
+        ${leadImg ? `
+          <div class="front-lead-media">
+            <img data-news-img data-fallback-img="${escapeHtml(leadFb)}" src="${escapeHtml(leadImg)}" alt="" loading="eager" referrerpolicy="no-referrer" />
+            <div class="photo-stamp">
+              <span class="photo-stamp-src">${escapeHtml(lead.sourceName)}</span>
+              ${leadRel ? `<span>·</span><span class="photo-stamp-time">${escapeHtml(leadRel)}</span>` : ''}
+            </div>
+          </div>
+        ` : ''}
+        <div class="front-lead-kicker">
+          <div class="card-meta-left">
+            <span class="rail-index">01 · MANŞET</span>
+            ${!leadImg ? `<span class="source-label">${escapeHtml(lead.sourceName)}</span>` : ''}
+            ${leadTr ? '<span class="tr-badge">TR Çeviri</span>' : ''}
+          </div>
+          <div class="card-foot-actions">
+            ${renderTrToggleBtn(lead)}
+            ${renderCardAudioButtons(lead)}
+            <button type="button" class="bookmark-mini ${leadSaved ? 'saved' : ''}" data-bookmark-id="${escapeHtml(lead.id)}" aria-label="Küpürle" title="Küpürlerime Kaydet">
+              ${bookmarkSvg()}
+            </button>
+          </div>
+        </div>
+        <h2 class="lead-title">${escapeHtml(leadTitle)}</h2>
+        ${leadSummary ? `<p class="lead-summary">${escapeHtml(leadSummary)}</p>` : ''}
+      </article>
+
+      <div class="front-rail">
+        <div class="rail-header">ÖN SAYFA · DİĞER BAŞLIKLAR</div>
+        ${railHtml}
+      </div>
+    </div>
+  `;
+}
+
+function renderGridCard(item) {
+  const isRead = state.readIds.has(item.id);
+  const isSaved = Boolean(state.bookmarks[item.id]);
+  const rel = formatRelativeTime(item.publishedAt, item.timestamp);
+  const itemImg = getItemImage(item);
+  const itemFb = getFallbackImage(item);
+  const hasImg = Boolean(itemImg);
+  const title = getDisplayTitle(item);
+  const summary = getDisplaySummary(item);
+  const trOn = shouldShowTr(item) && Boolean(item.titleTr);
+
+  return `
+    <article class="news-card ${isRead ? 'is-read' : ''} ${isSaved ? 'is-saved' : ''} ${hasImg ? '' : 'no-media'}" data-article-id="${escapeHtml(item.id)}">
+      ${hasImg ? `
+        <div class="card-media">
+          <img data-news-img data-fallback-img="${escapeHtml(itemFb)}" src="${escapeHtml(itemImg)}" alt="" loading="lazy" referrerpolicy="no-referrer" />
+          <div class="photo-stamp">
+            <span class="photo-stamp-src">${escapeHtml(item.sourceName)}</span>
+            ${rel ? `<span>·</span><span class="photo-stamp-time">${escapeHtml(rel)}</span>` : ''}
+          </div>
+        </div>
+      ` : ''}
+      <div class="card-content">
+        <div class="card-meta-row">
+          <div class="card-meta-left">
+            ${!hasImg ? `<span class="source-label">${escapeHtml(item.sourceName)}</span>${rel ? `<span>·</span><span class="card-time">${escapeHtml(rel)}</span>` : ''}` : `<span class="tag-pill">${escapeHtml(item.sourceTag || '')}</span>`}
+            ${trOn ? '<span class="tr-badge">TR Çeviri</span>' : (isForeign(item) ? '<span class="mono" style="font-size:10.5px;">EN</span>' : '')}
+          </div>
+          <div class="card-foot-actions">
+            ${renderCardAudioButtons(item)}
+            <button type="button" class="bookmark-mini ${isSaved ? 'saved' : ''}" data-bookmark-id="${escapeHtml(item.id)}" aria-label="Küpürle" title="Küpürlerime Kaydet">
+              ${bookmarkSvg()}
+            </button>
+          </div>
+        </div>
+        <h3 class="card-title">${escapeHtml(title)}</h3>
+        ${summary ? `<p class="card-summary">${escapeHtml(summary)}</p>` : ''}
+        <div class="card-foot">
+          <span class="tag-pill">${hasImg ? '' : escapeHtml(item.sourceTag || '')}</span>
+          <div class="card-foot-actions">
+            ${renderTrToggleBtn(item)}
+          </div>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderListRow(item) {
+  const isRead = state.readIds.has(item.id);
+  const isSaved = Boolean(state.bookmarks[item.id]);
+  const rel = formatRelativeTime(item.publishedAt, item.timestamp);
+  const itemImg = getItemImage(item);
+  const itemFb = getFallbackImage(item);
+  const hasImg = Boolean(itemImg);
+  const title = getDisplayTitle(item);
+  const summary = getDisplaySummary(item);
+  const trOn = shouldShowTr(item) && Boolean(item.titleTr);
+
+  return `
+    <article class="list-row ${isRead ? 'is-read' : ''}" data-article-id="${escapeHtml(item.id)}">
+      <div class="list-main">
+        <div class="card-meta-row">
+          <div class="card-meta-left">
+            <span class="source-label">${escapeHtml(item.sourceName)}</span>
+            ${rel ? `<span>·</span><span class="card-time">${escapeHtml(rel)}</span>` : ''}
+            ${item.sourceTag ? `<span>·</span><span>${escapeHtml(item.sourceTag)}</span>` : ''}
+            ${trOn ? '<span class="tr-badge">TR Çeviri</span>' : ''}
+          </div>
+          <div class="card-foot-actions">
+            ${renderTrToggleBtn(item)}
+            ${renderCardAudioButtons(item)}
+            <button type="button" class="bookmark-mini ${isSaved ? 'saved' : ''}" data-bookmark-id="${escapeHtml(item.id)}" aria-label="Küpürle">
+              ${bookmarkSvg()}
+            </button>
+          </div>
+        </div>
+        <h3 class="list-title">${escapeHtml(title)}</h3>
+        ${summary ? `<p class="list-summary">${escapeHtml(summary)}</p>` : ''}
+      </div>
+      ${hasImg ? `<div class="list-thumb"><img data-news-img data-fallback-img="${escapeHtml(itemFb)}" src="${escapeHtml(itemImg)}" alt="" loading="lazy" referrerpolicy="no-referrer" /></div>` : ''}
+    </article>
+  `;
+}
+
+function renderSkeleton() {
+  $('feed-region').innerHTML = `
+    <div class="skeleton-grid">
+      ${Array.from({ length: 6 }, () => '<div class="skeleton-card"></div>').join('')}
+    </div>
+  `;
+}
+
+/* ==================== READER SHEET ==================== */
+function openReader(article) {
+  state.activeArticle = article;
+  state.readerFullParasOrig = null;
+  state.readerFullParasTr = null;
+  state.readerSummaryText = '';
+  state.readerLang = isForeign(article) && shouldShowTr(article) ? 'tr' : 'orig';
+
+  if (!state.readIds.has(article.id)) {
+    state.readIds.add(article.id);
+    const trimmed = Array.from(state.readIds).slice(-600);
+    state.readIds = new Set(trimmed);
+    saveJsonStorage(STORAGE.readIds, trimmed);
+    const card = document.querySelector(`[data-article-id="${CSS.escape(article.id)}"]`);
+    if (card) card.classList.add('is-read');
+  }
+
+  $('reader-source').textContent = article.sourceFullName || article.sourceName;
+  $('reader-time').textContent = formatFullDate(article.publishedAt, article.timestamp) || '';
+  $('reader-summary-box').classList.add('hidden');
+  $('btn-reader-summarize').disabled = false;
+  $('btn-reader-summarize').querySelector('span').textContent = 'Yapay Zekâ Özeti';
+
+  const byline = $('reader-byline');
+  if (article.author && article.author.toLowerCase() !== (article.sourceName || '').toLowerCase()) {
+    byline.textContent = `Yazar / Kaynak: ${article.author}`;
+    byline.classList.remove('hidden');
+  } else {
+    byline.classList.add('hidden');
+  }
+
+  const tagsEl = $('reader-tags');
+  const tags = [article.sourceTag, ...(article.categories || [])].filter(Boolean).slice(0, 4);
+  tagsEl.innerHTML = tags.map((t) => `<span class="reader-tag">${escapeHtml(t)}</span>`).join('');
+
+  const fig = $('reader-figure');
+  const img = $('reader-image');
+  const artImg = getItemImage(article);
+  if (artImg) {
+    img.src = artImg;
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => {
+      const fb = getFallbackImage(article);
+      if (fb && img.getAttribute('src') !== fb) img.src = fb;
+      else fig.classList.add('hidden');
+    };
+    fig.classList.remove('hidden');
+  } else {
+    fig.classList.add('hidden');
+  }
+
+  const trBar = $('reader-translate-bar');
+  const canTranslate = isForeign(article) && (hasTranslation(article) || state.mode === 'local');
+  trBar.classList.toggle('hidden', !canTranslate);
+
+  $('reader-original-link').href = article.link;
+
+  const fullBtn = $('btn-fetch-full');
+  const isLocal = state.mode === 'local';
+  const isGoogleRedirect = article.link.includes('news.google.com') || article.link.includes('youtube.com');
+  fullBtn.classList.toggle('hidden', !isLocal || isGoogleRedirect);
+  fullBtn.disabled = false;
+  fullBtn.textContent = 'Tam Metni Okuma Modunda Getir';
+
+  syncReaderQueueBtn();
+  renderReaderContent();
+  syncReaderBookmarkBtn();
+  $('reader-scroll').scrollTop = 0;
+  $('reader-overlay').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function syncReaderQueueBtn() {
+  const btn = $('btn-reader-queue');
+  const art = state.activeArticle;
+  if (!art || !btn) return;
+  const inQ = isInBriefingQueue(art.id);
+  btn.classList.toggle('active', inQ);
+  btn.querySelector('span').textContent = inQ ? '✓ Bültende' : '+ Bültene Ekle';
+}
+
+function renderReaderContent() {
+  const art = state.activeArticle;
+  if (!art) return;
+  const useTr = state.readerLang === 'tr' && isForeign(art);
+
+  $('reader-lang-orig').classList.toggle('active', !useTr);
+  $('reader-lang-tr').classList.toggle('active', useTr);
+  $('reader-tr-note').textContent = useTr
+    ? 'Türkçe çeviri gösteriliyor · Orijinal metne tek tıkla dönebilirsiniz'
+    : 'Orijinal dilde gösteriliyor · İsterseniz Türkçeye çevirebilirsiniz';
+
+  $('reader-title').textContent = useTr && art.titleTr ? art.titleTr : art.title;
+
+  let paras;
+  if (state.readerFullParasOrig) {
+    paras = useTr && state.readerFullParasTr ? state.readerFullParasTr : state.readerFullParasOrig;
+  } else {
+    const rawText = useTr
+      ? art.summaryTr || art.summary || art.content || ''
+      : art.content || art.summary || '';
+    const fallback = 'Bu haber için özet akışta yer almıyor. Orijinal siteden tam metni okuyabilirsiniz.';
+    paras = (rawText || fallback).split(/\n+/).map((p) => p.trim()).filter(Boolean);
+  }
+
+  $('reader-body').innerHTML = paras.map((p) => `<p>${escapeHtml(p)}</p>`).join('');
+}
+
+async function setReaderLanguage(lang) {
+  const art = state.activeArticle;
+  if (!art || state.readerLang === lang) return;
+  state.readerLang = lang;
+
+  if (lang === 'tr') {
+    if (state.readerFullParasOrig && !state.readerFullParasTr && state.mode === 'local') {
+      $('reader-tr-note').textContent = 'Tam metin Türkçeye çevriliyor...';
+      const trParas = await translateLiveOnDemand(state.readerFullParasOrig, art.lang || 'en');
+      if (trParas) state.readerFullParasTr = trParas;
+    } else if (!hasTranslation(art) && state.mode === 'local') {
+      $('reader-tr-note').textContent = 'Türkçeye çevriliyor...';
+      const res = await translateLiveOnDemand([art.title, art.summary || ''], art.lang || 'en');
+      if (res) {
+        art.titleTr = res[0] || art.title;
+        art.summaryTr = res[1] || art.summary;
+      }
+    }
+  }
+  renderReaderContent();
+}
+
+async function summarizeCurrentReaderArticle() {
+  const art = state.activeArticle;
+  if (!art) return;
+  if (state.mode !== 'local') {
+    state.readerSummaryText = buildClientBriefing([art]);
+    $('reader-summary-engine').textContent = 'HABER ÖZETİ';
+    $('reader-summary-text').innerHTML = `<p>${escapeHtml(state.readerSummaryText)}</p>`;
+    $('reader-summary-box').classList.remove('hidden');
+    return;
+  }
+  const btn = $('btn-reader-summarize');
+  btn.disabled = true;
+  btn.querySelector('span').textContent = 'Özet hazırlanıyor...';
+
+  try {
+    const res = await fetch('./api/summarize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ articles: [art], speak: false }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      showToast(data.error || 'Özet oluşturulamadı');
+      return;
+    }
+    state.readerSummaryText = data.summary || '';
+    $('reader-summary-engine').textContent = 'HABER ÖZETİ';
+    const paras = state.readerSummaryText.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+    $('reader-summary-text').innerHTML = paras.map((p) => `<p>${escapeHtml(p)}</p>`).join('');
+    $('reader-summary-box').classList.remove('hidden');
+  } catch {
+    showToast('Özet oluşturulamadı');
+  } finally {
+    btn.disabled = false;
+    btn.querySelector('span').textContent = 'Yapay Zekâ Özeti';
+  }
+}
+
+function syncReaderBookmarkBtn() {
+  const btn = $('reader-bookmark');
+  const saved = state.activeArticle && Boolean(state.bookmarks[state.activeArticle.id]);
+  btn.classList.toggle('active', saved);
+  const svg = btn.querySelector('svg');
+  if (svg) svg.style.fill = saved ? 'currentColor' : 'none';
+}
+
+async function fetchFullArticleInReader() {
+  const art = state.activeArticle;
+  if (!art) return;
+  const btn = $('btn-fetch-full');
+  btn.disabled = true;
+  btn.textContent = 'Metin getiriliyor...';
+  try {
+    const res = await fetch(`./api/article?url=${encodeURIComponent(art.link)}`);
+    const data = await res.json();
+    if (data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length) {
+      state.readerFullParasOrig = data.paragraphs;
+      if (data.image && $('reader-figure').classList.contains('hidden')) {
+        $('reader-image').src = data.image;
+        $('reader-figure').classList.remove('hidden');
+      }
+      if (state.readerLang === 'tr' && isForeign(art)) {
+        btn.textContent = 'Tam metin Türkçeye çevriliyor...';
+        const trParas = await translateLiveOnDemand(data.paragraphs, art.lang || 'en');
+        if (trParas) state.readerFullParasTr = trParas;
+      }
+      renderReaderContent();
+      btn.classList.add('hidden');
+    } else {
+      btn.textContent = 'Tam metin çıkarılamadı — Orijinal siteden açın';
+    }
+  } catch {
+    btn.textContent = 'Bağlantı hatası — Orijinal siteden açın';
+  }
+}
+
+function closeOverlays() {
+  $('reader-overlay').classList.add('hidden');
+  $('sources-overlay').classList.add('hidden');
+  $('briefing-overlay').classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+function toggleBookmark(article) {
+  if (state.bookmarks[article.id]) {
+    delete state.bookmarks[article.id];
+    showToast('Küpürlerimden çıkarıldı');
+  } else {
+    state.bookmarks[article.id] = { ...article, savedAt: Date.now() };
+    showToast('Küpürlerime kaydedildi');
+  }
+  saveJsonStorage(STORAGE.bookmarks, state.bookmarks);
+  renderBookmarkBadge();
+  syncReaderBookmarkBtn();
+  renderFeed();
+}
+
+/* ==================== SOURCES & AI SETTINGS DRAWER ==================== */
+function openSourcesDrawer() {
+  syncAiSettingsUi();
+  renderSourcesDrawer();
+  $('sources-overlay').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function renderSourcesDrawer() {
+  const filterBar = $('drawer-filter-tabs');
+  const filterItems = [{ id: 'all', label: 'Tümü' }, ...state.tabs.map((t) => ({ id: t.id, label: t.shortLabel || t.label }))];
+  filterBar.innerHTML = filterItems
+    .map(
+      (f) =>
+        `<button type="button" class="source-chip ${state.drawerTab === f.id ? 'active' : ''}" data-dtab="${escapeHtml(f.id)}">${escapeHtml(f.label)}</button>`
+    )
+    .join('');
+
+  filterBar.querySelectorAll('[data-dtab]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.drawerTab = b.dataset.dtab;
+      renderSourcesDrawer();
+    });
+  });
+
+  const statusMap = new Map(state.sourceStatus.map((s) => [s.id, s]));
+  const list = getAllSources().filter((s) => state.drawerTab === 'all' || s.tab === state.drawerTab);
+  const customIds = new Set(state.customSources.map((s) => s.id));
+
+  $('sources-list').innerHTML = list
+    .map((src) => {
+      const enabled = !state.disabledSources.has(src.id);
+      const st = statusMap.get(src.id);
+      const isCustom = customIds.has(src.id);
+      const dotClass = st ? (st.ok ? 'ok' : 'err') : '';
+      const metaText = st
+        ? st.ok
+          ? `${st.count} haber · ${src.tag || src.tab}`
+          : `Geçici erişim sorunu (${st.error || 'ulaşılamadı'})`
+        : src.url;
+
+      return `
+        <div class="source-item">
+          <div class="source-item-info">
+            <div class="source-item-name">
+              <span class="health-dot ${dotClass}" aria-hidden="true"></span>
+              <span>${escapeHtml(src.name)}</span>
+            </div>
+            <div class="source-item-meta">${escapeHtml(metaText)}</div>
+          </div>
+          <div class="source-item-right">
+            ${isCustom ? `<button type="button" class="delete-custom-btn" data-del-custom="${escapeHtml(src.id)}">Sil</button>` : ''}
+            <label class="switch" aria-label="${escapeHtml(src.name)} aç/kapat">
+              <input type="checkbox" ${enabled ? 'checked' : ''} data-toggle-source="${escapeHtml(src.id)}" />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  $('sources-list').querySelectorAll('[data-toggle-source]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      const sid = chk.dataset.toggleSource;
+      if (chk.checked) state.disabledSources.delete(sid);
+      else state.disabledSources.add(sid);
+      saveJsonStorage(STORAGE.disabledSources, Array.from(state.disabledSources));
+      if (state.selectedSourceId === sid && !chk.checked) state.selectedSourceId = null;
+      renderAll();
+    });
+  });
+
+  $('sources-list').querySelectorAll('[data-del-custom]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sid = btn.dataset.delCustom;
+      state.customSources = state.customSources.filter((s) => s.id !== sid);
+      state.customItems = state.customItems.filter((it) => it.sourceId !== sid);
+      saveJsonStorage(STORAGE.customSources, state.customSources);
+      renderSourcesDrawer();
+      renderAll();
+      showToast('Özel kaynak kaldırıldı');
+    });
+  });
+}
+
+async function handleSaveAiSettings(e) {
+  e.preventDefault();
+  if (state.mode !== 'local') {
+    showToast('Yapay zekâ ayarları yerel sunucuda saklanır');
+    return;
+  }
+  const payload = {
+    aiProvider: $('ai-provider-select').value,
+    aiModel: $('ai-model-input').value.trim(),
+  };
+  const gKey = $('ai-gemini-key').value.trim();
+  if (gKey) payload.geminiApiKey = gKey;
+  const oBase = $('ai-openai-base').value.trim();
+  if (oBase) payload.openaiBaseUrl = oBase;
+  const oKey = $('ai-openai-key').value.trim();
+  if (oKey) payload.openaiApiKey = oKey;
+
+  try {
+    const res = await fetch('./api/ai/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      state.aiStatus = data.ai;
+      $('ai-gemini-key').value = '';
+      $('ai-openai-key').value = '';
+      syncAiSettingsUi();
+      showToast('Yapay zekâ özet ayarları kaydedildi');
+    }
+  } catch {
+    showToast('Ayarlar kaydedilemedi');
+  }
+}
+
+async function handleAddCustomSource(e) {
+  e.preventDefault();
+  const urlInput = $('custom-url');
+  const nameInput = $('custom-name');
+  const tabSelect = $('custom-tab');
+  const hint = $('custom-hint');
+  const submitBtn = $('btn-add-source');
+
+  let rawUrl = urlInput.value.trim();
+  if (!rawUrl) return;
+  if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
+    rawUrl = 'https://' + rawUrl;
+  }
+
+  submitBtn.disabled = true;
+  hint.textContent = 'RSS akışı kontrol ediliyor...';
+
+  let feedUrl = rawUrl;
+  let detectedTitle = nameInput.value.trim();
+
+  if (state.mode === 'local') {
+    try {
+      const res = await fetch('./api/discover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: rawUrl }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        hint.textContent = data.error || 'RSS bulunamadı.';
+        submitBtn.disabled = false;
+        return;
+      }
+      feedUrl = data.feedUrl;
+      if (!detectedTitle) detectedTitle = data.title;
+    } catch {
+      hint.textContent = 'Sunucuya bağlanılamadı.';
+      submitBtn.disabled = false;
+      return;
+    }
+  } else if (!detectedTitle) {
+    try {
+      detectedTitle = new URL(rawUrl).hostname.replace(/^www\./, '');
+    } catch {
+      detectedTitle = 'Özel Kaynak';
+    }
+  }
+
+  const newSrc = {
+    id: `custom-${Date.now().toString(36)}`,
+    name: detectedTitle || 'Özel Kaynak',
+    shortName: (detectedTitle || 'Özel').slice(0, 22),
+    tab: tabSelect.value,
+    url: feedUrl,
+    siteUrl: rawUrl,
+    lang: 'tr',
+    tag: 'Özel Kaynak',
+    enabled: true,
+  };
+
+  state.customSources.push(newSrc);
+  saveJsonStorage(STORAGE.customSources, state.customSources);
+
+  if (state.mode === 'local') {
+    await refreshCustomSources();
+    hint.textContent = 'Eklendi ve haberler çekildi.';
+  } else {
+    hint.textContent = 'Kaydedildi. Canlı çekim yerel sunucuda aktiftir.';
+  }
+
+  urlInput.value = '';
+  nameInput.value = '';
+  submitBtn.disabled = false;
+  renderSourcesDrawer();
+  renderAll();
+  showToast(`${newSrc.name} eklendi`);
+}
+
+/* ==================== NAVIGATION & EVENTS ==================== */
+function selectTab(tabId) {
+  state.bookmarkMode = false;
+  state.activeTab = tabId;
+  state.selectedSourceId = null;
+  state.visibleCount = PAGE_SIZE;
+  localStorage.setItem(STORAGE.tab, tabId);
+  renderAll();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function bindEvents() {
+  $('btn-home').addEventListener('click', () => {
+    state.bookmarkMode = false;
+    state.selectedSourceId = null;
+    state.searchQuery = '';
+    $('search-input').value = '';
+    renderAll();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  $('btn-theme').addEventListener('click', () => {
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  });
+
+  $('btn-refresh').addEventListener('click', () => loadFeeds(true));
+  $('btn-briefing').addEventListener('click', openBriefingDrawer);
+
+  $('btn-bookmarks').addEventListener('click', () => {
+    state.bookmarkMode = !state.bookmarkMode;
+    state.visibleCount = PAGE_SIZE;
+    renderAll();
+  });
+
+  $('btn-sources').addEventListener('click', openSourcesDrawer);
+
+  $('btn-search-toggle').addEventListener('click', () => {
+    const bar = $('search-bar');
+    const willOpen = bar.classList.contains('hidden');
+    bar.classList.toggle('hidden');
+    $('btn-search-toggle').classList.toggle('active', willOpen);
+    if (willOpen) {
+      $('search-input').focus();
+    } else {
+      state.searchQuery = '';
+      $('search-input').value = '';
+      renderFeed();
+    }
+  });
+
+  $('search-input').addEventListener('input', (e) => {
+    state.searchQuery = e.target.value;
+    state.visibleCount = PAGE_SIZE;
+    renderFeed();
+  });
+
+  $('btn-search-clear').addEventListener('click', () => {
+    state.searchQuery = '';
+    $('search-input').value = '';
+    $('search-input').focus();
+    renderFeed();
+  });
+
+  $('view-magazine').addEventListener('click', () => {
+    state.viewMode = 'magazine';
+    localStorage.setItem(STORAGE.view, 'magazine');
+    renderSectionHeader();
+    renderFeed();
+  });
+
+  $('view-list').addEventListener('click', () => {
+    state.viewMode = 'list';
+    localStorage.setItem(STORAGE.view, 'list');
+    renderSectionHeader();
+    renderFeed();
+  });
+
+  $('tr-mode-orig').addEventListener('click', () => {
+    state.translateForeign = false;
+    state.cardTrOverrides = {};
+    localStorage.setItem(STORAGE.translateForeign, '0');
+    renderSectionHeader();
+    renderFeed();
+    showToast('Yabancı haberler orijinal dilinde gösteriliyor');
+  });
+
+  $('tr-mode-tr').addEventListener('click', () => {
+    state.translateForeign = true;
+    state.cardTrOverrides = {};
+    localStorage.setItem(STORAGE.translateForeign, '1');
+    renderSectionHeader();
+    renderFeed();
+    showToast('Yabancı haberler Türkçeye çevrildi');
+  });
+
+  $('lang-filter').querySelectorAll('[data-lang]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.langFilter = btn.dataset.lang;
+      state.selectedSourceId = null;
+      state.visibleCount = PAGE_SIZE;
+      renderSectionHeader();
+      renderSourceStrip();
+      renderFeed();
+    });
+  });
+
+  $('btn-toggle-dir').addEventListener('click', () => {
+    state.dirCollapsed = !state.dirCollapsed;
+    localStorage.setItem(STORAGE.dirCollapsed, state.dirCollapsed ? '1' : '0');
+    renderTopDirectory();
+  });
+
+  $('btn-load-more').addEventListener('click', () => {
+    state.visibleCount += PAGE_SIZE;
+    renderFeed();
+  });
+
+  // Source strip scroll arrows & mouse-wheel horizontal glide
+  const stripEl = $('source-strip');
+  $('strip-arrow-left')?.addEventListener('click', () => {
+    stripEl.scrollBy({ left: -320, behavior: 'smooth' });
+  });
+  $('strip-arrow-right')?.addEventListener('click', () => {
+    stripEl.scrollBy({ left: 320, behavior: 'smooth' });
+  });
+  stripEl?.addEventListener('scroll', updateStripArrows, { passive: true });
+  stripEl?.addEventListener(
+    'wheel',
+    (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && stripEl.scrollWidth > stripEl.clientWidth) {
+        e.preventDefault();
+        stripEl.scrollLeft += e.deltaY;
+      }
+    },
+    { passive: false }
+  );
+  window.addEventListener('resize', updateStripArrows);
+
+  document.querySelectorAll('[data-close]').forEach((el) => {
+    el.addEventListener('click', closeOverlays);
+  });
+
+  $('reader-lang-orig').addEventListener('click', () => setReaderLanguage('orig'));
+  $('reader-lang-tr').addEventListener('click', () => setReaderLanguage('tr'));
+
+  $('btn-reader-listen').addEventListener('click', () => {
+    const art = state.activeArticle;
+    if (!art) return;
+    const useTr = state.readerLang === 'tr' && isForeign(art);
+    const fullText = state.readerFullParasOrig
+      ? (useTr && state.readerFullParasTr ? state.readerFullParasTr : state.readerFullParasOrig).join('\n\n')
+      : null;
+    speakArticle(art, fullText);
+  });
+
+  $('btn-reader-summarize').addEventListener('click', summarizeCurrentReaderArticle);
+
+  $('btn-reader-speak-summary').addEventListener('click', () => {
+    const art = state.activeArticle;
+    if (!art || !state.readerSummaryText) return;
+    speakTextWithPocketTTS(state.readerSummaryText, `Özet · ${art.sourceName}`, art.id);
+  });
+
+  $('btn-reader-queue').addEventListener('click', () => {
+    if (state.activeArticle) toggleBriefingQueue(state.activeArticle);
+  });
+
+  $('btn-pick-top5').addEventListener('click', () => {
+    const top5 = getFilteredItems().slice(0, 5);
+    if (!top5.length) {
+      showToast('Aktif sekmede haber bulunamadı');
+      return;
+    }
+    state.briefingQueue = [...top5];
+    renderBriefingBadge();
+    renderBriefingDrawer();
+    renderFeed();
+    showToast(`İlk ${top5.length} haber bültene eklendi`);
+  });
+
+  $('btn-clear-briefing').addEventListener('click', () => {
+    state.briefingQueue = [];
+    $('briefing-result-box').classList.add('hidden');
+    renderBriefingBadge();
+    renderBriefingDrawer();
+    renderFeed();
+  });
+
+  $('btn-gen-summary').addEventListener('click', () => runMultiBriefing(false));
+  $('btn-gen-and-speak').addEventListener('click', () => runMultiBriefing(true));
+  $('btn-briefing-replay').addEventListener('click', () => {
+    if (state.lastBriefingText) {
+      speakTextWithPocketTTS(state.lastBriefingText, `Sesli Özet Bülten (${state.briefingQueue.length} haber)`);
+    }
+  });
+
+  $('reader-bookmark').addEventListener('click', () => {
+    if (state.activeArticle) toggleBookmark(state.activeArticle);
+  });
+
+  $('reader-share').addEventListener('click', async () => {
+    const art = state.activeArticle;
+    if (!art) return;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: getDisplayTitle(art), url: art.link });
+        return;
+      } catch {
+        // fallback
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(art.link);
+      showToast('Bağlantı kopyalandı');
+    } catch {
+      showToast(art.link);
+    }
+  });
+
+  $('btn-fetch-full').addEventListener('click', fetchFullArticleInReader);
+  $('add-source-form').addEventListener('submit', handleAddCustomSource);
+  $('ai-provider-select').addEventListener('change', toggleAiProviderRows);
+  $('ai-settings-form').addEventListener('submit', handleSaveAiSettings);
+
+  const autoRefSel = $('auto-refresh-select');
+  if (autoRefSel) {
+    autoRefSel.value = String(state.autoRefreshMin);
+    autoRefSel.addEventListener('change', () => {
+      state.autoRefreshMin = Number(autoRefSel.value || 0);
+      localStorage.setItem(STORAGE.autoRefreshMin, String(state.autoRefreshMin));
+      configureAutoRefreshTimer();
+      showToast(
+        state.autoRefreshMin > 0
+          ? `Otomatik güncelleme: her ${state.autoRefreshMin} dakikada`
+          : 'Otomatik güncelleme kapatıldı'
+      );
+    });
+  }
+
+  // Auto-refresh when returning to the app after idle interval
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.autoRefreshMin > 0 && state.lastFetchAtMs > 0) {
+      const elapsedMs = Date.now() - state.lastFetchAtMs;
+      if (elapsedMs >= state.autoRefreshMin * 60 * 1000) {
+        loadFeeds(true, { silent: true });
+      }
+    }
+  });
+
+  // Keep relative timestamps fresh every minute
+  setInterval(() => {
+    if (state.generatedAt && !document.hidden) {
+      const rel = formatRelativeTime(state.generatedAt);
+      const el = $('status-updated');
+      if (el) el.textContent = `Güncelleme: ${rel || 'şimdi'}`;
+    }
+  }, 60 * 1000);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeOverlays();
+      return;
+    }
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    if (e.key === '/') {
+      e.preventDefault();
+      $('search-bar').classList.remove('hidden');
+      $('btn-search-toggle').classList.add('active');
+      $('search-input').focus();
+    } else if (['1', '2', '3', '4'].includes(e.key)) {
+      const idx = Number(e.key) - 1;
+      if (state.tabs[idx]) selectTab(state.tabs[idx].id);
+    }
+  });
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    const installBtn = $('btn-install-pwa');
+    installBtn.classList.remove('hidden');
+    installBtn.onclick = async () => {
+      if (!state.deferredInstallPrompt) return;
+      state.deferredInstallPrompt.prompt();
+      await state.deferredInstallPrompt.userChoice;
+      state.deferredInstallPrompt = null;
+      installBtn.classList.add('hidden');
+    };
+  });
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+}
+
+async function init() {
+  initTheme();
+  initAudioControls();
+  $('masthead-date').textContent = formatHeaderDate();
+  bindEvents();
+  registerServiceWorker();
+  configureAutoRefreshTimer();
+  await loadStockPhotos();
+  loadFeeds(false);
+}
+
+init();

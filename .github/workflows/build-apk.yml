@@ -1,0 +1,51 @@
+name: Android APK Derle (KUPUR.apk)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'android-app/**'
+      - 'public/**'
+      - 'sources.json'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python ile web varliklarini senkronize et
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Guncel haber onbellegi ve Android varliklarini hazirla
+        run: |
+          python build_static.py || true
+          python android-app/sync_web_assets.py
+
+      - name: Java 17 kurulumu
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle kurulumu
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: KUPUR.apk derle
+        working-directory: android-app
+        run: gradle assembleRelease
+
+      - name: KUPUR.apk dosyasini hazirla
+        run: cp android-app/app/build/outputs/apk/release/app-release.apk KUPUR.apk
+
+      - name: KUPUR.apk yukle (Indirilebilir Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: KUPUR-Android-APK
+          path: KUPUR.apk

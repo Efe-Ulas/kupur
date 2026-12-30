@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Clipped paper sheet -->
+    <path
+        android:fillColor="#F4F0E6"
+        android:pathData="M28,22 H66 L80,36 V86 H28 Z" />
+    <!-- Folded vermilion corner -->
+    <path
+        android:fillColor="#B92820"
+        android:pathData="M66,22 V36 H80 Z" />
+    <!-- Top & bottom editorial rules -->
+    <path
+        android:fillColor="#151412"
+        android:pathData="M35,31 H61 V33.5 H35 Z" />
+    <path
+        android:fillColor="#B92820"
+        android:pathData="M35,76 H73 V78.5 H35 Z" />
+    <!-- Bold geometric K -->
+    <path
+        android:fillColor="#151412"
+        android:pathData="M40,40 H46 V70 H40 Z M46,54 L62,40 H69 L53,55 L70,70 H62 L46,56 Z" />
+</vector>
