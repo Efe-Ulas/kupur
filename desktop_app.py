@@ -44,13 +44,22 @@ class _DesktopApi:
 
 def main() -> None:
     port = _pick_free_port(8765)
-    STORE.trigger_background_refresh()
-    STORE.start_auto_refresh_loop(10 * 60)
-    preload_in_background()
 
+    # Start HTTP server FIRST so WebView2 renders cached feeds immediately (<1s) with zero GIL contention
     httpd = ThreadingHTTPServer(("0.0.0.0", port), BultenHandler)
     srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     srv_thread.start()
+
+    # Defer heavy background work (RSS refresh & PyTorch TTS pre-warm) until after window & first paint
+    def _deferred_boot() -> None:
+        import time
+        time.sleep(2.5)
+        STORE.trigger_background_refresh_if_stale()
+        STORE.start_auto_refresh_loop(10 * 60)
+        time.sleep(2.0)
+        preload_in_background()
+
+    threading.Thread(target=_deferred_boot, daemon=True).start()
 
     url = f"http://127.0.0.1:{port}/"
     icon_path = ROOT / "public" / "icons" / "kupur.ico"

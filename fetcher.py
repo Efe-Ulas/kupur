@@ -97,6 +97,33 @@ def decode_bytes(raw: bytes, content_type: str = "") -> str:
     return raw.decode("utf-8", errors="replace")
 
 
+def unescape_html_deep(text: str) -> str:
+    """Decode single- or double-encoded HTML entities (including hex &#x27;, &nbsp;, &rsquo;) cleanly."""
+    if not text:
+        return ""
+    s = text
+    for _ in range(3):
+        unesc = html.unescape(s)
+        if unesc == s:
+            break
+        s = unesc
+    s = s.replace("\u00a0", " ").replace("\u200b", "").replace("\ufeff", "")
+    return s
+
+
+def clean_translation_text(text: str) -> str:
+    """Normalize translated Turkish text so no HTML entities or awkward punctuation spacing remain."""
+    if not text:
+        return ""
+    s = unescape_html_deep(text)
+    # Fix stray spaces before punctuation introduced by machine translation
+    s = re.sub(r"\s+([,.;:!?])", r"\1", s)
+    # Fix stray spaces around Turkish apostrophe suffixes (e.g. "Küba 'nın" -> "Küba'nın")
+    s = re.sub(r"([A-Za-zÇĞİÖŞÜçğıöşü])\s*['’]\s*(nın|nin|nun|nün|ın|in|un|ün|da|de|ta|te|dan|den|tan|ten|ya|ye|yı|yi|yu|yü|a|e|ı|i|u|ü|la|le)\b", r"\1'\2", s)
+    s = re.sub(r"[ \t]+", " ", s)
+    return s.strip()
+
+
 def strip_html(text: str) -> str:
     if not text:
         return ""
@@ -104,7 +131,7 @@ def strip_html(text: str) -> str:
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
     text = re.sub(r"</(p|div|li|h[1-6]|blockquote)>", "\n", text, flags=re.IGNORECASE)
     text = re.sub(r"<[^>]+>", " ", text)
-    text = html.unescape(text)
+    text = unescape_html_deep(text)
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     text = re.sub(r"\n\s*\n+", "\n\n", text)
     text = re.sub(r"\s*The post\b.*?appeared first on\b.*?(?:\.|$)", "", text, flags=re.IGNORECASE | re.DOTALL)
@@ -540,6 +567,54 @@ def resolve_youtube_feed_url(handle: str) -> str:
     return ""
 
 
+def _parse_resmi_gazete_html(html_text: str, source: dict[str, Any]) -> list[dict[str, Any]]:
+    """Parse daily legislation/decree entries directly from resmigazete.gov.tr homepage."""
+    items: list[dict[str, Any]] = []
+    now_dt = datetime.datetime.now(datetime.timezone.utc)
+    now_iso = now_dt.isoformat().replace("+00:00", "Z")
+    base_ts = now_dt.timestamp()
+    seen_links: set[str] = set()
+
+    for idx, m in enumerate(
+        re.finditer(r'<a[^>]+href=["\']([^"\']*eskiler/[^"\']+)["\'][^>]*>(.*?)</a>', html_text, re.IGNORECASE | re.DOTALL)
+    ):
+        href = unescape_html_deep(m.group(1).strip())
+        if href.startswith("/"):
+            href = "https://www.resmigazete.gov.tr" + href
+        elif not href.startswith("http"):
+            href = "https://www.resmigazete.gov.tr/" + href.lstrip("/")
+        if href in seen_links:
+            continue
+        title = strip_html(m.group(2)).lstrip("–—- ").strip()
+        if not title or len(title) < 12 or title.lower().startswith("pdf görüntüle"):
+            continue
+        seen_links.add(href)
+        item_id = hashlib.sha1(f"{source['id']}:{href}".encode("utf-8")).hexdigest()[:14]
+        items.append(
+            {
+                "id": item_id,
+                "title": title,
+                "link": href,
+                "summary": "T.C. Resmî Gazete günlük sayı içeriği — kararın tam metnini görmek için açabilirsiniz.",
+                "content": "",
+                "image": "",
+                "publishedAt": now_iso,
+                "timestamp": base_ts - idx,
+                "author": "T.C. Resmî Gazete",
+                "categories": ["Mevzuat"],
+                "sourceId": source["id"],
+                "sourceName": source.get("shortName") or source["name"],
+                "sourceFullName": source["name"],
+                "sourceTag": source.get("tag", "Mevzuat & Karar"),
+                "tab": source["tab"],
+                "lang": "tr",
+            }
+        )
+        if len(items) >= MAX_ITEMS_PER_SOURCE:
+            break
+    return items
+
+
 def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     urls_to_try = [source["url"]] + list(source.get("fallbackUrls") or [])
     items: list[dict[str, Any]] = []
@@ -552,7 +627,10 @@ def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str
         try:
             raw, ctype, final_url = fetch_url(u)
             xml_text = decode_bytes(raw, ctype)
-            parsed = parse_feed_xml(xml_text, {**source, "url": u})
+            if "resmigazete.gov.tr" in u and "<html" in xml_text[:1000].lower():
+                parsed = _parse_resmi_gazete_html(xml_text, source)
+            else:
+                parsed = parse_feed_xml(xml_text, {**source, "url": u})
             if parsed:
                 items = parsed
                 used_url = final_url
@@ -696,7 +774,7 @@ _TR_CACHE_LOCK = threading.Lock()
 
 
 def _translate_single_raw(text: str, source_lang: str = "auto", target_lang: str = "tr") -> str:
-    clean = text.strip()
+    clean = unescape_html_deep(text).strip()
     if not clean:
         return ""
     # Split long texts cleanly under ~1800 chars per request
@@ -723,8 +801,9 @@ def _translate_single_raw(text: str, source_lang: str = "auto", target_lang: str
     with urllib.request.urlopen(req, timeout=8, context=_make_ssl_context(True)) as resp:
         data = json.loads(resp.read().decode("utf-8"))
         if isinstance(data, list) and data and isinstance(data[0], list):
-            return "".join(seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()
-    return clean
+            raw_tr = "".join(seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()
+            return clean_translation_text(raw_tr)
+    return clean_translation_text(clean)
 
 
 def translate_texts_to_tr(texts: list[str], source_lang: str = "auto") -> list[str]:
@@ -740,7 +819,7 @@ def translate_texts_to_tr(texts: list[str], source_lang: str = "auto") -> list[s
             continue
         key = hashlib.sha1(f"tr:{clean}".encode("utf-8")).hexdigest()[:16]
         if key in cache:
-            results[idx] = cache[key]
+            results[idx] = clean_translation_text(cache[key])
         else:
             pending.append((idx, key, clean))
 
@@ -785,8 +864,8 @@ def enrich_foreign_translations(items: list[dict[str, Any]]) -> int:
         key = hashlib.sha1(f"item_tr:{payload}".encode("utf-8")).hexdigest()[:16]
         if key in cache and cache[key]:
             parts = cache[key].split("|||", 1)
-            it["titleTr"] = parts[0].strip()
-            it["summaryTr"] = parts[1].strip() if len(parts) > 1 else ""
+            it["titleTr"] = clean_translation_text(parts[0])
+            it["summaryTr"] = clean_translation_text(parts[1]) if len(parts) > 1 else ""
             translated_count += 1
         else:
             pending.append((it, key, payload))
@@ -804,8 +883,8 @@ def enrich_foreign_translations(items: list[dict[str, Any]]) -> int:
             for it, key, out in pool.map(_tr_job, pending):
                 if out:
                     parts = out.split("|||", 1)
-                    it["titleTr"] = parts[0].strip()
-                    it["summaryTr"] = parts[1].strip() if len(parts) > 1 else ""
+                    it["titleTr"] = clean_translation_text(parts[0])
+                    it["summaryTr"] = clean_translation_text(parts[1]) if len(parts) > 1 else ""
                     with _TR_CACHE_LOCK:
                         cache[key] = out
                     translated_count += 1
@@ -923,6 +1002,11 @@ def discover_feed_url(page_url: str) -> dict[str, Any]:
 
 class _ArticleTextParser(HTMLParser):
     SKIP_TAGS = {"script", "style", "noscript", "nav", "footer", "header", "aside", "form", "svg", "iframe", "button"}
+    BLOCK_BOUNDARY_TAGS = {"p", "div", "section", "article", "main", "blockquote", "h1", "h2", "h3", "h4", "ul", "ol", "li", "figure", "figcaption", "hr"}
+    BOILERPLATE_RE = re.compile(
+        r"(kaydetmek için giriş yap|uygulamasını indirdiniz mi|whatsapp.{0,20}takip edin|gelişmelerden anında haberdar|çerez politikası|abone ol|tüm hakları saklıdır)",
+        re.IGNORECASE,
+    )
 
     def __init__(self) -> None:
         super().__init__()
@@ -936,25 +1020,42 @@ class _ArticleTextParser(HTMLParser):
         self.og_image = ""
         self.og_title = ""
 
+    def _flush_current(self) -> None:
+        if not self.in_p:
+            return
+        text = re.sub(r"\s+", " ", unescape_html_deep("".join(self.current))).strip()
+        min_len = 22 if self.in_heading else 38
+        if len(text) >= min_len and not self.BOILERPLATE_RE.search(text):
+            if self.in_article > 0:
+                self.article_blocks.append(text)
+            self.all_blocks.append(text)
+        self.in_p = False
+        self.in_heading = False
+        self.current = []
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         t = tag.lower()
         attr_map = {k.lower(): (v or "") for k, v in attrs}
         if t == "meta":
             prop = attr_map.get("property", "").lower() or attr_map.get("name", "").lower()
             if prop == "og:image" and not self.og_image:
-                self.og_image = attr_map.get("content", "")
+                self.og_image = unescape_html_deep(attr_map.get("content", ""))
             elif prop == "og:title" and not self.og_title:
-                self.og_title = attr_map.get("content", "")
+                self.og_title = unescape_html_deep(attr_map.get("content", ""))
             return
 
         if t in self.SKIP_TAGS:
+            self._flush_current()
             self.skip_depth += 1
             return
         if self.skip_depth > 0:
             return
+        # HTML5 allows omitting </p>; flush any open paragraph before starting a new block element
+        if self.in_p and t in self.BLOCK_BOUNDARY_TAGS:
+            self._flush_current()
         if t in ("article", "main"):
             self.in_article += 1
-        if t in ("p", "blockquote", "h2", "h3", "li"):
+        if t in ("p", "blockquote", "h2", "h3"):
             self.in_p = True
             self.in_heading = t in ("h2", "h3")
             self.current = []
@@ -966,18 +1067,10 @@ class _ArticleTextParser(HTMLParser):
             return
         if self.skip_depth > 0:
             return
+        if self.in_p and t in self.BLOCK_BOUNDARY_TAGS:
+            self._flush_current()
         if t in ("article", "main"):
             self.in_article = max(0, self.in_article - 1)
-        if t in ("p", "blockquote", "h2", "h3", "li") and self.in_p:
-            text = re.sub(r"\s+", " ", html.unescape("".join(self.current))).strip()
-            min_len = 20 if self.in_heading else 45
-            if len(text) >= min_len:
-                if self.in_article > 0:
-                    self.article_blocks.append(text)
-                self.all_blocks.append(text)
-            self.in_p = False
-            self.in_heading = False
-            self.current = []
 
     def handle_data(self, data: str) -> None:
         if self.skip_depth == 0 and self.in_p:
@@ -989,7 +1082,8 @@ def extract_article_text(url: str) -> dict[str, Any]:
     text = decode_bytes(raw, ctype)
     parser = _ArticleTextParser()
     parser.feed(text)
-    blocks = parser.article_blocks if len(parser.article_blocks) >= 3 else parser.all_blocks
+    parser._flush_current()
+    blocks = parser.article_blocks if len(parser.article_blocks) >= 2 else parser.all_blocks
     cleaned: list[str] = []
     for b in blocks:
         if not cleaned or cleaned[-1] != b:
@@ -997,9 +1091,9 @@ def extract_article_text(url: str) -> dict[str, Any]:
     return {
         "ok": len(cleaned) > 0,
         "url": final_url,
-        "title": parser.og_title,
+        "title": unescape_html_deep(parser.og_title),
         "image": parser.og_image,
-        "paragraphs": cleaned[:40],
+        "paragraphs": cleaned[:45],
     }
 
 

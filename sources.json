@@ -10,7 +10,13 @@
       "id": "turkiye",
       "label": "Türkiye",
       "shortLabel": "Türkiye",
-      "description": "Türkiye gündeminden bağımsız ve ana akım haber kaynakları"
+      "description": "Türkiye gündeminden bağımsız, resmi ve ana akım haber kaynakları"
+    },
+    {
+      "id": "yerel",
+      "label": "Yerel Basın",
+      "shortLabel": "Yerel",
+      "description": "İstanbul, Kocaeli, İzmir, Bursa, Mersin, Adana, Hatay ve Anadolu'dan muhalif ve bağımsız yerel basın"
     },
     {
       "id": "dunya",
@@ -523,6 +529,308 @@
       "tag": "Haftalık & Dijital",
       "enabled": true
     },
+    {
+      "id": "anadolu-ajansi",
+      "name": "Anadolu Ajansı (AA)",
+      "shortName": "AA",
+      "tab": "turkiye",
+      "url": "https://www.aa.com.tr/tr/rss/default?cat=guncel",
+      "fallbackUrls": ["https://www.aa.com.tr/tr/rss/default?cat=turkiye"],
+      "siteUrl": "https://www.aa.com.tr/tr",
+      "lang": "tr",
+      "tag": "Haber Ajansı",
+      "enabled": true
+    },
+    {
+      "id": "resmi-gazete",
+      "name": "Resmî Gazete",
+      "shortName": "Resmî Gazete",
+      "tab": "turkiye",
+      "url": "https://www.resmigazete.gov.tr/",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=site:resmigazete.gov.tr+OR+%22Resmi+Gazete%22+karar&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://www.resmigazete.gov.tr",
+      "lang": "tr",
+      "tag": "Mevzuat & Karar",
+      "enabled": true
+    },
+
+    {
+      "id": "istanbul-gercegi",
+      "name": "İstanbul Gerçeği",
+      "shortName": "İstanbul Gerçeği",
+      "tab": "yerel",
+      "url": "https://news.google.com/rss/search?q=site:istanbulgercegi.com&hl=tr&gl=TR&ceid=TR:tr",
+      "siteUrl": "https://www.istanbulgercegi.com",
+      "lang": "tr",
+      "tag": "İstanbul",
+      "enabled": true
+    },
+    {
+      "id": "gazete-kadikoy",
+      "name": "Gazete Kadıköy",
+      "shortName": "Gazete Kadıköy",
+      "tab": "yerel",
+      "url": "https://news.google.com/rss/search?q=site:gazetekadikoy.com.tr&hl=tr&gl=TR&ceid=TR:tr",
+      "siteUrl": "https://www.gazetekadikoy.com.tr",
+      "lang": "tr",
+      "tag": "İstanbul",
+      "enabled": true
+    },
+    {
+      "id": "kent-yasam",
+      "name": "Kent Yaşam",
+      "shortName": "Kent Yaşam",
+      "tab": "yerel",
+      "url": "https://www.kentyasam.com/feed/",
+      "siteUrl": "https://www.kentyasam.com",
+      "lang": "tr",
+      "tag": "İstanbul",
+      "enabled": true
+    },
+    {
+      "id": "bagimsiz-kocaeli",
+      "name": "Bağımsız Kocaeli",
+      "shortName": "Bağımsız Kocaeli",
+      "tab": "yerel",
+      "url": "https://www.bagimsizkocaeli.com.tr/rss/news",
+      "siteUrl": "https://www.bagimsizkocaeli.com.tr",
+      "lang": "tr",
+      "tag": "Kocaeli",
+      "enabled": true
+    },
+    {
+      "id": "ses-kocaeli",
+      "name": "Ses Kocaeli",
+      "shortName": "Ses Kocaeli",
+      "tab": "yerel",
+      "url": "https://www.seskocaeli.com/rss",
+      "siteUrl": "https://www.seskocaeli.com",
+      "lang": "tr",
+      "tag": "Kocaeli",
+      "enabled": true
+    },
+    {
+      "id": "kocaeli-koz",
+      "name": "Kocaeli Koz",
+      "shortName": "Kocaeli Koz",
+      "tab": "yerel",
+      "url": "https://www.kocaelikoz.com/rss",
+      "siteUrl": "https://www.kocaelikoz.com",
+      "lang": "tr",
+      "tag": "Kocaeli",
+      "enabled": true
+    },
+    {
+      "id": "iz-gazete",
+      "name": "İz Gazete",
+      "shortName": "İz Gazete",
+      "tab": "yerel",
+      "url": "https://www.izgazete.net/rss",
+      "siteUrl": "https://www.izgazete.net",
+      "lang": "tr",
+      "tag": "İzmir",
+      "enabled": true
+    },
+    {
+      "id": "egede-sonsoz",
+      "name": "Ege'de Sonsöz",
+      "shortName": "Ege'de Sonsöz",
+      "tab": "yerel",
+      "url": "https://www.egedesonsoz.com/rss",
+      "siteUrl": "https://www.egedesonsoz.com",
+      "lang": "tr",
+      "tag": "İzmir",
+      "enabled": true
+    },
+    {
+      "id": "dokuz-eylul",
+      "name": "Dokuz Eylül",
+      "shortName": "Dokuz Eylül",
+      "tab": "yerel",
+      "url": "https://www.dokuzeylul.com/rss",
+      "siteUrl": "https://www.dokuzeylul.com",
+      "lang": "tr",
+      "tag": "İzmir",
+      "enabled": true
+    },
+    {
+      "id": "bursa-muhalif",
+      "name": "Bursa Muhalif",
+      "shortName": "Bursa Muhalif",
+      "tab": "yerel",
+      "url": "https://news.google.com/rss/search?q=site:bursamuhalif.com+OR+%22Bursa+Muhalif%22&hl=tr&gl=TR&ceid=TR:tr",
+      "siteUrl": "https://bursamuhalif.com",
+      "lang": "tr",
+      "tag": "Bursa",
+      "enabled": true
+    },
+    {
+      "id": "imece-mersin",
+      "name": "İmece Gazetesi",
+      "shortName": "İmece (Mersin)",
+      "tab": "yerel",
+      "url": "https://www.imecegazetesi.com/rss",
+      "siteUrl": "https://www.imecegazetesi.com",
+      "lang": "tr",
+      "tag": "Mersin",
+      "enabled": true
+    },
+    {
+      "id": "mersin-times",
+      "name": "Mersin Times",
+      "shortName": "Mersin Times",
+      "tab": "yerel",
+      "url": "https://www.mersintimes.com/feed/",
+      "siteUrl": "https://www.mersintimes.com",
+      "lang": "tr",
+      "tag": "Mersin",
+      "enabled": true
+    },
+    {
+      "id": "kucuk-saat",
+      "name": "Küçük Saat",
+      "shortName": "Küçük Saat",
+      "tab": "yerel",
+      "url": "https://www.kucuksaat.com/rss",
+      "siteUrl": "https://www.kucuksaat.com",
+      "lang": "tr",
+      "tag": "Adana",
+      "enabled": true
+    },
+    {
+      "id": "adana-5ocak",
+      "name": "5 Ocak Gazetesi",
+      "shortName": "5 Ocak (Adana)",
+      "tab": "yerel",
+      "url": "https://www.5ocakgazetesi.com/rss",
+      "siteUrl": "https://www.5ocakgazetesi.com",
+      "lang": "tr",
+      "tag": "Adana",
+      "enabled": true
+    },
+    {
+      "id": "antakya-gazetesi",
+      "name": "Antakya Gazetesi",
+      "shortName": "Antakya",
+      "tab": "yerel",
+      "url": "https://www.antakyagazetesi.com/feed/",
+      "siteUrl": "https://www.antakyagazetesi.com",
+      "lang": "tr",
+      "tag": "Hatay",
+      "enabled": true
+    },
+    {
+      "id": "asi-hatay",
+      "name": "Asi Gazetesi",
+      "shortName": "Asi (Hatay)",
+      "tab": "yerel",
+      "url": "https://www.asigazetesi.com/rss",
+      "siteUrl": "https://www.asigazetesi.com",
+      "lang": "tr",
+      "tag": "Hatay",
+      "enabled": true
+    },
+    {
+      "id": "anayurt-ankara",
+      "name": "Anayurt Gazetesi",
+      "shortName": "Anayurt",
+      "tab": "yerel",
+      "url": "https://anayurtgazetesi.com/rss",
+      "siteUrl": "https://anayurtgazetesi.com",
+      "lang": "tr",
+      "tag": "Ankara",
+      "enabled": true
+    },
+    {
+      "id": "tigris-diyarbakir",
+      "name": "Tigris Haber",
+      "shortName": "Tigris Haber",
+      "tab": "yerel",
+      "url": "https://www.tigrishaber.com/rss",
+      "siteUrl": "https://www.tigrishaber.com",
+      "lang": "tr",
+      "tag": "Diyarbakır",
+      "enabled": true
+    },
+    {
+      "id": "eskisehir-2eylul",
+      "name": "2 Eylül Gazetesi",
+      "shortName": "2 Eylül",
+      "tab": "yerel",
+      "url": "https://www.2eylul.com.tr/rss",
+      "siteUrl": "https://www.2eylul.com.tr",
+      "lang": "tr",
+      "tag": "Eskişehir",
+      "enabled": true
+    },
+    {
+      "id": "antalya-korfez",
+      "name": "Antalya Körfez",
+      "shortName": "Antalya Körfez",
+      "tab": "yerel",
+      "url": "https://www.antalyakorfez.com/rss",
+      "siteUrl": "https://www.antalyakorfez.com",
+      "lang": "tr",
+      "tag": "Antalya",
+      "enabled": true
+    },
+    {
+      "id": "mugla-gazetesi",
+      "name": "Muğla Gazetesi",
+      "shortName": "Muğla Gazetesi",
+      "tab": "yerel",
+      "url": "https://www.muglagazetesi.com.tr/rss",
+      "siteUrl": "https://www.muglagazetesi.com.tr",
+      "lang": "tr",
+      "tag": "Muğla",
+      "enabled": true
+    },
+    {
+      "id": "canakkale-kalem",
+      "name": "Çanakkale Kalem",
+      "shortName": "Çanakkale Kalem",
+      "tab": "yerel",
+      "url": "https://www.canakkalekalem.com/rss",
+      "siteUrl": "https://www.canakkalekalem.com",
+      "lang": "tr",
+      "tag": "Çanakkale",
+      "enabled": true
+    },
+    {
+      "id": "telgraf-antep",
+      "name": "Telgraf",
+      "shortName": "Telgraf (Antep)",
+      "tab": "yerel",
+      "url": "https://www.telgraf.net/rss",
+      "siteUrl": "https://www.telgraf.net",
+      "lang": "tr",
+      "tag": "Gaziantep",
+      "enabled": true
+    },
+    {
+      "id": "kuzey-ekspres",
+      "name": "Kuzey Ekspres",
+      "shortName": "Kuzey Ekspres",
+      "tab": "yerel",
+      "url": "https://www.kuzeyekspres.com.tr/rss",
+      "siteUrl": "https://www.kuzeyekspres.com.tr",
+      "lang": "tr",
+      "tag": "Trabzon",
+      "enabled": true
+    },
+    {
+      "id": "dersim-gazetesi",
+      "name": "Dersim Gazetesi",
+      "shortName": "Dersim Gazetesi",
+      "tab": "yerel",
+      "url": "https://www.dersimgazetesi.net/feed/",
+      "siteUrl": "https://www.dersimgazetesi.net",
+      "lang": "tr",
+      "tag": "Dersim",
+      "enabled": true
+    },
 
     {
       "id": "bbc-turkce",
@@ -645,6 +953,42 @@
       "siteUrl": "https://monthlyreview.org",
       "lang": "en",
       "tag": "Marksist Ekonomi",
+      "enabled": true
+    },
+    {
+      "id": "nytimes",
+      "name": "The New York Times",
+      "shortName": "NY Times",
+      "tab": "dunya",
+      "url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
+      "fallbackUrls": ["https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml"],
+      "siteUrl": "https://www.nytimes.com/section/world",
+      "lang": "en",
+      "tag": "Global",
+      "enabled": true
+    },
+    {
+      "id": "financial-times",
+      "name": "Financial Times",
+      "shortName": "Financial Times",
+      "tab": "dunya",
+      "url": "https://www.ft.com/rss/home",
+      "fallbackUrls": ["https://www.ft.com/world?format=rss"],
+      "siteUrl": "https://www.ft.com",
+      "lang": "en",
+      "tag": "Finans & Global",
+      "enabled": true
+    },
+    {
+      "id": "economist",
+      "name": "The Economist",
+      "shortName": "The Economist",
+      "tab": "dunya",
+      "url": "https://www.economist.com/international/rss.xml",
+      "fallbackUrls": ["https://www.economist.com/the-world-this-week/rss.xml"],
+      "siteUrl": "https://www.economist.com",
+      "lang": "en",
+      "tag": "Ekonomi & Global",
       "enabled": true
     },
 

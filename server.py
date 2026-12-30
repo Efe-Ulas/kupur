@@ -7,9 +7,13 @@ Pure Python 3.12 standard library, zero external packages.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import mimetypes
+import os
+import re
 import socket
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -33,6 +37,9 @@ from tts_engine import (
     AUDIO_CACHE_DIR,
     DEFAULT_EMOTION,
     DEFAULT_VOICE,
+    cancel_speech_session,
+    create_speech_session,
+    get_session_chunk,
     get_tts_status,
     preload_in_background,
     synthesize_speech,
@@ -42,13 +49,118 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC_DIR = ROOT / "public"
 SOURCES_PATH = ROOT / "sources.json"
 CACHE_PATH = PUBLIC_DIR / "data" / "feeds.json"
+ALERTS_PREFS_PATH = ROOT / ".alert_prefs.json"
 
 CACHE_TTL_SECONDS = 10 * 60  # 10 minutes
+
+
+def send_windows_toast(title: str, body: str) -> None:
+    """Fire a native Windows 10/11 desktop toast notification without flashing any console window."""
+    if os.name != "nt":
+        return
+
+    def _run() -> None:
+        try:
+            t_b64 = base64.b64encode((title or "KÜPÜR")[:120].encode("utf-8")).decode("ascii")
+            b_b64 = base64.b64encode((body or "")[:240].encode("utf-8")).decode("ascii")
+            ps_script = (
+                "$ErrorActionPreference='SilentlyContinue';"
+                f"$t=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{t_b64}'));"
+                f"$b=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{b_b64}'));"
+                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null;"
+                "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] | Out-Null;"
+                "$tpl=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
+                "$nodes=$tpl.GetElementsByTagName('text');"
+                "$nodes.Item(0).AppendChild($tpl.CreateTextNode($t)) | Out-Null;"
+                "$nodes.Item(1).AppendChild($tpl.CreateTextNode($b)) | Out-Null;"
+                "$toast=[Windows.UI.Notifications.ToastNotification]::new($tpl);"
+                "$appId='{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe';"
+                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast);"
+            )
+            subprocess.Popen(
+                ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_script],
+                creationflags=0x08000000,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("application/javascript; charset=utf-8", ".js")
 mimetypes.add_type("text/css; charset=utf-8", ".css")
+
+
+STRICT_ALERT_ACRONYMS = {
+    "abd", "ab", "bm", "nato", "töp", "hes", "kyk", "sgk", "ttb", "tmmob",
+    "tbmm", "aym", "aihm", "mhrs", "isig", "rtük", "disk", "kesk", "u.s.",
+    "eu", "war", "g20", "brics", "çedes", "lgbt", "lgbti",
+}
+
+
+def _kw_match(hay_lower: str, kw_raw: str) -> bool:
+    kw = (kw_raw or "").strip().lower()
+    if not kw:
+        return False
+    left = r"(?:^|[^a-zçğıöşü0-9])"
+    right = r"(?=$|[^a-zçğıöşü0-9])" if kw in STRICT_ALERT_ACRONYMS else ""
+    return re.search(left + re.escape(kw) + right, hay_lower, re.IGNORECASE) is not None
+
+
+def _notify_background_matches(prev_ids: set[str], new_items: list[dict[str, Any]]) -> None:
+    if not prev_ids or not ALERTS_PREFS_PATH.exists():
+        return
+    try:
+        prefs = json.loads(ALERTS_PREFS_PATH.read_text(encoding="utf-8"))
+        if not prefs.get("enabled"):
+            return
+        topics = prefs.get("topics") or []
+        custom_kws = [str(k).strip() for k in (prefs.get("customKeywords") or []) if len(str(k).strip()) >= 2]
+        if not topics and not custom_kws:
+            return
+
+        matched: list[tuple[str, dict[str, Any]]] = []
+        for it in new_items:
+            iid = it.get("id")
+            if not iid or iid in prev_ids:
+                continue
+            hay = " ".join(
+                str(it.get(k) or "") for k in ("title", "titleTr", "summary", "summaryTr", "sourceName")
+            ).lower()
+            hit_label = ""
+            for t in topics:
+                if t.get("id") == "top-alanlar" and it.get("tab") == "top":
+                    hit_label = str(t.get("label") or "TÖP & Alanlar")
+                    break
+                if any(_kw_match(hay, kw) for kw in (t.get("keywords") or [])):
+                    hit_label = str(t.get("label") or "")
+                    break
+            if not hit_label:
+                for ck in custom_kws:
+                    if _kw_match(hay, ck):
+                        hit_label = f"#{ck}"
+                        break
+            if hit_label:
+                matched.append((hit_label, it))
+
+        if not matched:
+            return
+        if len(matched) <= 2:
+            for lbl, it in matched:
+                title = it.get("titleTr") or it.get("title") or ""
+                send_windows_toast(f"{lbl} · {it.get('sourceName', 'KÜPÜR')}", title)
+        else:
+            lbl, it = matched[0]
+            title = it.get("titleTr") or it.get("title") or ""
+            send_windows_toast(
+                f"KÜPÜR · {len(matched)} yeni konu haberi",
+                f"{lbl}: {title} (+{len(matched) - 1} haber daha)",
+            )
+    except Exception:
+        pass
 
 
 class FeedStore:
@@ -81,6 +193,7 @@ class FeedStore:
     def refresh_sync(self) -> dict[str, Any]:
         with self._lock:
             self._refreshing = True
+            prev_ids = {it.get("id") for it in (self._data or {}).get("items", []) if it.get("id")}
         try:
             cfg = load_sources_config(SOURCES_PATH)
             data = fetch_all_sources(cfg)
@@ -91,11 +204,16 @@ class FeedStore:
                 self._refreshing = False
             ok_cnt = sum(1 for s in data["sourceStatus"] if s["ok"])
             print(f"[kupur] Yenilendi: {len(data['items'])} haber ({ok_cnt}/{len(data['sourceStatus'])} kaynak)")
+            _notify_background_matches(prev_ids, data.get("items", []))
             return data
         except Exception:
             with self._lock:
                 self._refreshing = False
             raise
+
+    def trigger_background_refresh_if_stale(self) -> None:
+        if self._data is None or (time.time() - self._last_fetch) > CACHE_TTL_SECONDS:
+            self.trigger_background_refresh()
 
     def trigger_background_refresh(self) -> None:
         with self._lock:
@@ -215,19 +333,38 @@ class BultenHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/tts/audio/"):
             fname = Path(urllib.parse.unquote(path[len("/api/tts/audio/"):])).name
-            if not fname.endswith(".wav"):
+            if not fname.endswith((".wav", ".mp3")):
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
-            wav_file = (AUDIO_CACHE_DIR / fname).resolve()
+            audio_file = (AUDIO_CACHE_DIR / fname).resolve()
             try:
-                wav_file.relative_to(AUDIO_CACHE_DIR.resolve())
+                audio_file.relative_to(AUDIO_CACHE_DIR.resolve())
             except ValueError:
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
-            if not wav_file.exists():
+            if not audio_file.exists():
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
-            self._serve_audio_wav(wav_file)
+            mime = "audio/mpeg" if fname.endswith(".mp3") else "audio/wav"
+            self._serve_audio_file(audio_file, mime)
+            return
+
+        if path.startswith("/api/tts/chunk/"):
+            parts = path[len("/api/tts/chunk/"):].split("/", 1)
+            if len(parts) != 2:
+                self.send_error(HTTPStatus.BAD_REQUEST)
+                return
+            sid, idx_part = parts[0], parts[1].split(".", 1)[0]
+            try:
+                idx = int(idx_part)
+            except ValueError:
+                self.send_error(HTTPStatus.BAD_REQUEST)
+                return
+            chunk_file, mime, err = get_session_chunk(sid, idx)
+            if chunk_file is None or not chunk_file.exists():
+                self._send_json({"ok": False, "error": err or "Parça bulunamadı"}, status=HTTPStatus.NOT_FOUND)
+                return
+            self._serve_audio_file(chunk_file, mime)
             return
 
         if path == "/api/feeds":
@@ -311,16 +448,43 @@ class BultenHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_GATEWAY)
             return
 
-        if path == "/api/tts/speak":
+        if path == "/api/tts/session":
             try:
                 body = self._read_json_body()
                 text = str(body.get("text") or "").strip()
+                lang = str(body.get("lang") or "tr").strip()
                 voice = str(body.get("voice") or DEFAULT_VOICE).strip()
                 emotion = str(body.get("emotion") or DEFAULT_EMOTION).strip()
                 if not text:
                     self._send_json({"ok": False, "error": "Seslendirilecek metin boş"}, status=HTTPStatus.BAD_REQUEST)
                     return
-                res = synthesize_speech(text, voice=voice, emotion=emotion)
+                res = create_speech_session(text, lang=lang, voice=voice, emotion=emotion)
+                status_code = HTTPStatus.OK if res.get("ok") else HTTPStatus.INTERNAL_SERVER_ERROR
+                self._send_json(res, status=status_code)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": f"Seslendirme hatası: {exc}"}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+            return
+
+        if path == "/api/tts/cancel":
+            try:
+                body = self._read_json_body()
+                cancel_speech_session(body.get("sessionId"))
+                self._send_json({"ok": True})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            return
+
+        if path == "/api/tts/speak":
+            try:
+                body = self._read_json_body()
+                text = str(body.get("text") or "").strip()
+                lang = str(body.get("lang") or "tr").strip()
+                voice = str(body.get("voice") or DEFAULT_VOICE).strip()
+                emotion = str(body.get("emotion") or DEFAULT_EMOTION).strip()
+                if not text:
+                    self._send_json({"ok": False, "error": "Seslendirilecek metin boş"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                res = synthesize_speech(text, voice=voice, emotion=emotion, lang=lang)
                 status_code = HTTPStatus.OK if res.get("ok") else HTTPStatus.INTERNAL_SERVER_ERROR
                 self._send_json(res, status=status_code)
             except Exception as exc:
@@ -339,9 +503,9 @@ class BultenHandler(BaseHTTPRequestHandler):
                     voice = str(body.get("voice") or DEFAULT_VOICE).strip()
                     emotion = str(body.get("emotion") or DEFAULT_EMOTION).strip()
                     try:
-                        res["audio"] = synthesize_speech(res["summary"], voice=voice, emotion=emotion)
+                        res["session"] = create_speech_session(res["summary"], lang="tr", voice=voice, emotion=emotion)
                     except Exception as tts_exc:
-                        res["audio"] = {"ok": False, "error": f"Seslendirme hatası: {tts_exc}"}
+                        res["session"] = {"ok": False, "error": f"Seslendirme hatası: {tts_exc}"}
                 self._send_json(res)
             except Exception as exc:
                 self._send_json({"ok": False, "error": f"Özetleme hatası: {exc}"}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
@@ -356,10 +520,33 @@ class BultenHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
             return
 
+        if path == "/api/alerts/prefs":
+            try:
+                body = self._read_json_body()
+                tmp = ALERTS_PREFS_PATH.with_suffix(".tmp")
+                tmp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(ALERTS_PREFS_PATH)
+                self._send_json({"ok": True})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            return
+
+        if path == "/api/notify":
+            try:
+                body = self._read_json_body()
+                title = str(body.get("title") or "KÜPÜR").strip()
+                msg = str(body.get("body") or "").strip()
+                if msg:
+                    send_windows_toast(title, msg)
+                self._send_json({"ok": True})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            return
+
         self._send_json({"ok": False, "error": "Bulunamadı"}, status=HTTPStatus.NOT_FOUND)
 
-    def _serve_audio_wav(self, wav_path: Path) -> None:
-        data = wav_path.read_bytes()
+    def _serve_audio_file(self, audio_path: Path, mime: str = "audio/wav") -> None:
+        data = audio_path.read_bytes()
         total = len(data)
         range_hdr = self.headers.get("Range", "")
         if range_hdr.startswith("bytes="):
@@ -372,7 +559,7 @@ class BultenHandler(BaseHTTPRequestHandler):
                 if 0 <= start <= end < total:
                     chunk = data[start : end + 1]
                     self.send_response(HTTPStatus.PARTIAL_CONTENT)
-                    self.send_header("Content-Type", "audio/wav")
+                    self.send_header("Content-Type", mime)
                     self.send_header("Accept-Ranges", "bytes")
                     self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
                     self.send_header("Content-Length", str(len(chunk)))
@@ -383,7 +570,7 @@ class BultenHandler(BaseHTTPRequestHandler):
             except Exception:
                 pass
         self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Type", mime)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(total))
         self.send_header("Cache-Control", "public, max-age=3600")

@@ -1,22 +1,25 @@
-# KÜPÜR — Bağımsız Medya Takip Uygulaması (Windows & Android)
+# KÜPÜR — Bağımsız Medya Masası (Windows & Android)
 
-**KÜPÜR**, sol/sosyalist yayınları, Türkiye ve Dünya gündemini, bağımsız televizyon kanallarını (İlke TV, KRT TV, Koza TV, TELE1, Halk TV) ve **TÖP & Alanlar** (Toplumsal Özgürlük Partisi, El Yazmaları, Mor Dayanışma, Özgürlükçü Gençlik, Kampüs Cadıları, Her Yer Çocuk) akışını tek uygulamada toplayan, yüksek çözünürlüklü fotoğraflı, Türkçe çevirili ve sesli özet destekli medya takip programıdır.
+**KÜPÜR**, 87 doğrulanmış kaynaktan **Sol / Sosyalist**, **Türkiye**, **Yerel Basın**, **Dünya** ve **TÖP & Alanlar** haber akışlarını tek uygulamada bir araya getiren, yüksek çözünürlüklü fotoğraflı, Türkçe çevirili, konu bildirimli ve hızlı parçalı TR/EN tam metin seslendirme destekli medya takip programıdır.
+
+## Öne Çıkan Özellikler (v1.4.0)
+
+- **5 Sekme · 87 Canlı Kaynak:**
+  - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV, Yeni Yaşam
+  - **Türkiye (14):** T24, Diken, Medyascope, Cumhuriyet, Sözcü, NTV, Halk TV, Kısa Dalga, KRT TV, Koza TV, TELE1, Gazete Oksijen, Anadolu Ajansı (AA), Resmî Gazete (doğrudan günlük fihrist)
+  - **Yerel Basın (25 · 16 il):** İstanbul, Kocaeli, İzmir, Bursa, Mersin, Adana, Hatay, Ankara, Diyarbakır, Eskişehir, Antalya, Muğla, Çanakkale, Gaziantep, Trabzon ve Dersim'den muhalif ve bağımsız yerel basın
+  - **Dünya (15):** BBC Türkçe, DW Türkçe, Euronews Türkçe + The Guardian, BBC World, Al Jazeera, France 24, Jacobin, Democracy Now!, Novara Media, Tribune, Monthly Review, The New York Times, Financial Times, The Economist (Orijinal / Türkçe Çeviri anahtarlı)
+  - **TÖP & Alanlar (8):** Toplumsal Özgürlük Partisi, El Yazmaları, Mor Dayanışma, Özgürlükçü Gençlik, Kampüs Cadıları, Her Yer Çocuk, Ekmek ve Onur, Yol Erenleri
+- **Hızlı Parçalı TR & EN Tam Metin Seslendirme:** Okuma penceresinde **Tam Metni Dinle** ve **Kısa Dinle** seçenekleri, yabancı haberlerde aktif dile göre İngilizce veya Türkçe seslendirme ve anında durdurma.
+- **Konu Bildirimleri (27 Konu + Özel Kelimeler):** Dünya, Orta Doğu, ABD, AB, NATO, İşçi Sınıfı Direnişleri, Ekoloji, Hak Mücadeleleri vb. 5 grup altında 27 hazır konu ve özel anahtar kelime desteği; tümünü seçme, tekil seçim veya tamamen kapatma.
+- **Anında Açılış & Arka Plan Yenileme:** Hem Windows hem Android'de önbellekten anında açılır ve güncel haberleri arka planda sessizce çeker.
 
 ## Windows Programı (`KUPUR.exe`)
 
 - Klasördeki **`KUPUR.exe`** dosyasına çift tıklamanız yeterlidir.
-- Tarayıcı açmadan doğrudan kendi masaüstü penceresinde (WebView2) çalışır; internet üzerinden 40 kaynaktan canlı haberleri, yüksek çözünürlüklü fotoğrafları, Türkçe çeviriyi, tekil/çoklu yapay zekâ özetlerini ve sesli okumayı doğrudan sunar.
+- Tarayıcı açmadan kendi masaüstü penceresinde (WebView2) çalışır; yerel Windows masaüstü bildirimleri, canlı haber akışı, çeviri ve sesli okuma sunar.
 
-## Android Uygulaması (`android-app/` → `KUPUR.apk`)
+## Android Uygulaması (`KUPUR.apk`)
 
-`android-app/` klasöründe internet üzerinden **doğrudan çalışan** (bilgisayara veya sunucuya bağlı olmadan 40 kaynaktan haber ve çeviri çeken) yerel Kotlin Android projesi hazırdır.
-
-### `KUPUR.apk` Dosyasını Üretme
-Bu bilgisayarda Android SDK / Java kurulu olmadığı için iki yol hazırdır:
-
-1. **GitHub Actions ile Tek Tıkla Ücretsiz APK (Önerilen — Bilgisayara SDK kurmadan):**
-   - Bu klasörü bir GitHub reposuna yükleyin (`main` dalına).
-   - **Actions → Android APK Derle (KUPUR.apk)** iş akışı yaklaşık 2 dakikada otomatik çalışır ve indirilebilir **`KUPUR.apk`** dosyasını hazırlar.
-   - `KUPUR.apk` dosyasını Android telefonunuza indirip kurabilirsiniz.
-2. **Android Studio ile Yerel Derleme:**
-   - Android Studio'da `android-app` klasörünü açıp **Build → Build APK(s)** demeniz yeterlidir.
+- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan [Releases](https://github.com/Efe-Ulas/kupur/releases) sayfasından indirip kurabilirsiniz.
+- Bilgisayara veya sunucuya ihtiyaç duymadan internet üzerinden doğrudan 87 kaynaktan canlı haber, tam metin okuma, Türkçe çeviri ve konu bildirimleriyle çalışır.

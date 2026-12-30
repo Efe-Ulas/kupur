@@ -20,11 +20,17 @@ const STORAGE = {
   readIds: 'kupur.readIds',
   customSources: 'kupur.customSources',
   dirCollapsed: 'kupur.dirCollapsed',
+  alertsEnabled: 'kupur.alertsEnabled',
+  selectedTopics: 'kupur.selectedTopics',
+  customAlertKeywords: 'kupur.customAlertKeywords',
+  alertSeenIds: 'kupur.alertSeenIds',
+  alertInbox: 'kupur.alertInbox',
 };
 
 const TAB_ICONS = {
   sol: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M4 5h10v8H4zM14 9h6v10"/></svg>',
   turkiye: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 10h16M4 14h10M4 18h10"/><rect x="16" y="14" width="4" height="4"/></svg>',
+  yerel: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>',
   dunya: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
   top: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7l-8-4Z"/><path d="M9 12h6M12 9v6"/></svg>',
 };
@@ -185,6 +191,7 @@ const state = {
   aiStatus: null,
   speakingArticleId: null,
   nativeTtsActive: false,
+  activeSession: null, // { sessionId, totalChunks, currentIdx, ext, label, lang }
   speedIdx: 0,
   voiceServerUrl: localStorage.getItem(STORAGE.voiceServerUrl) || 'http://192.168.1.105:8765',
   stockPhotos: {},
@@ -193,6 +200,14 @@ const state = {
   lastFetchAtMs: 0,
   autoRefreshTimer: null,
   deferredInstallPrompt: null,
+  // Topic alerts & notifications
+  topicGroups: [],
+  alertsEnabled: localStorage.getItem(STORAGE.alertsEnabled) === '1',
+  selectedTopics: new Set(readJsonStorage(STORAGE.selectedTopics, [])),
+  customAlertKeywords: localStorage.getItem(STORAGE.customAlertKeywords) || '',
+  alertSeenIds: new Set(readJsonStorage(STORAGE.alertSeenIds, [])),
+  alertInbox: readJsonStorage(STORAGE.alertInbox, []),
+  alertBaselineReady: readJsonStorage(STORAGE.alertSeenIds, []).length > 0,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -221,6 +236,40 @@ function escapeHtml(str = '') {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function decodeHtmlEntities(str = '') {
+  if (!str || !String(str).includes('&')) {
+    return String(str || '').replace(/\u00A0/g, ' ').replace(/\u200B/g, '');
+  }
+  let s = String(str);
+  for (let pass = 0; pass < 3; pass++) {
+    const prev = s;
+    s = s
+      .replace(/&#x([0-9a-fA-F]{1,6});/gi, (_, hex) => {
+        const cp = parseInt(hex, 16);
+        return cp > 0 ? String.fromCodePoint(cp) : _;
+      })
+      .replace(/&#(\d{1,7});/g, (_, dec) => {
+        const cp = parseInt(dec, 10);
+        return cp > 0 ? String.fromCodePoint(cp) : _;
+      })
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&rsquo;/gi, '’')
+      .replace(/&lsquo;/gi, '‘')
+      .replace(/&rdquo;/gi, '”')
+      .replace(/&ldquo;/gi, '“')
+      .replace(/&ndash;/gi, '–')
+      .replace(/&mdash;/gi, '—')
+      .replace(/&hellip;/gi, '…')
+      .replace(/&apos;/gi, "'")
+      .replace(/&quot;/gi, '"')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&amp;/gi, '&');
+    if (s === prev) break;
+  }
+  return s.replace(/\u00A0/g, ' ').replace(/\u200B/g, '');
 }
 
 function formatHeaderDate() {
@@ -292,13 +341,17 @@ function shouldShowTr(item) {
 }
 
 function getDisplayTitle(item) {
-  if (shouldShowTr(item) && item.titleTr) return item.titleTr;
-  return item.title;
+  if (shouldShowTr(item) && item.titleTr) return decodeHtmlEntities(item.titleTr);
+  return decodeHtmlEntities(item.title);
 }
 
 function getDisplaySummary(item) {
-  if (shouldShowTr(item) && item.summaryTr) return item.summaryTr;
-  return item.summary || '';
+  if (shouldShowTr(item) && item.summaryTr) return decodeHtmlEntities(item.summaryTr);
+  return decodeHtmlEntities(item.summary || '');
+}
+
+function canLiveTranslate() {
+  return state.mode === 'local' || state.mode === 'android';
 }
 
 async function translateLiveOnDemand(texts, sourceLang = 'auto') {
@@ -329,12 +382,12 @@ async function translateLiveOnDemand(texts, sourceLang = 'auto') {
 
 async function toggleCardTranslation(item) {
   const next = !shouldShowTr(item);
-  if (next && !hasTranslation(item) && state.mode === 'local') {
+  if (next && !hasTranslation(item) && canLiveTranslate()) {
     showToast('Türkçeye çevriliyor...');
     const res = await translateLiveOnDemand([item.title, item.summary || ''], item.lang || 'en');
     if (res) {
-      item.titleTr = res[0] || item.title;
-      item.summaryTr = res[1] || item.summary;
+      item.titleTr = decodeHtmlEntities(res[0] || item.title);
+      item.summaryTr = decodeHtmlEntities(res[1] || item.summary);
     }
   }
   state.cardTrOverrides[item.id] = next;
@@ -377,6 +430,16 @@ function playAudioUrl(audioUrl, label) {
 }
 
 function stopAllSpeech(hideBar = false) {
+  if (state.activeSession && state.activeSession.sessionId && state.mode === 'local') {
+    const sid = state.activeSession.sessionId;
+    fetch('./api/tts/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: sid }),
+    }).catch(() => {});
+  }
+  state.activeSession = null;
+
   const audio = $('audio-el');
   audio.pause();
   audio.currentTime = 0;
@@ -398,48 +461,78 @@ function stopAllSpeech(hideBar = false) {
   renderFeed();
 }
 
-async function speakTextWithPocketTTS(text, label, articleId = null) {
-  const clean = (text || '').trim();
+function updateAudioVoiceTag(lang, session = null) {
+  const tag = $('audio-voice-tag');
+  if (!tag) return;
+  const langTag = lang === 'en' ? 'EN' : 'TR';
+  if (session && session.totalChunks > 1) {
+    tag.textContent = `SESLİ OKUMA · ${langTag} · ${session.currentIdx + 1}/${session.totalChunks}`;
+  } else {
+    tag.textContent = `SESLİ OKUMA · ${langTag}`;
+  }
+}
+
+function startProgressiveSession(sessionData, label) {
+  state.activeSession = {
+    sessionId: sessionData.sessionId,
+    totalChunks: sessionData.totalChunks || 1,
+    currentIdx: 0,
+    ext: sessionData.ext || 'wav',
+    lang: sessionData.lang || 'tr',
+    label,
+  };
+  updateAudioVoiceTag(state.activeSession.lang, state.activeSession);
+  playAudioUrl(sessionData.firstChunkUrl, label);
+}
+
+async function speakTextWithPocketTTS(text, label, articleId = null, lang = 'tr') {
+  const clean = decodeHtmlEntities(text || '').trim();
+  const cleanLabel = decodeHtmlEntities(label || '');
   if (!clean) {
     showToast('Seslendirilecek metin bulunamadı');
     return;
   }
 
+  const speechLang = (lang || 'tr').toLowerCase().startsWith('en') ? 'en' : 'tr';
   stopAllSpeech(false);
+  state.speakingArticleId = articleId;
+  renderFeed();
+  updateAudioVoiceTag(speechLang, null);
+  showAudioBar(`Ses hazırlanıyor: ${cleanLabel}`, true);
 
   if (state.mode !== 'local') {
-    state.speakingArticleId = articleId;
-    renderFeed();
-    showAudioBar(`Ses hazırlanıyor: ${label}`, true);
-
-    // 1. On Android APK: first try configured KÜPÜR Pocket TTS (female_3) audio server if reachable
-    if (window.KupurAndroid && typeof window.KupurAndroid.fetchPocketTtsBase64 === 'function' && state.voiceServerUrl) {
+    // 1. On Android APK: try configured KÜPÜR audio server if reachable (supports both TR female_3 & EN)
+    if (window.KupurAndroid && typeof window.KupurAndroid.fetchRemoteTtsJson === 'function' && state.voiceServerUrl) {
       await new Promise((r) => setTimeout(r, 30));
       try {
-        const b64 = window.KupurAndroid.fetchPocketTtsBase64(state.voiceServerUrl, clean);
-        if (b64 && b64.length > 100) {
-          playAudioUrl(`data:audio/wav;base64,${b64}`, label);
-          return;
+        const raw = window.KupurAndroid.fetchRemoteTtsJson(state.voiceServerUrl, clean, speechLang);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed.b64 && parsed.b64.length > 100) {
+            const mime = parsed.mime || (speechLang === 'en' ? 'audio/mpeg' : 'audio/wav');
+            playAudioUrl(`data:${mime};base64,${parsed.b64}`, label);
+            return;
+          }
         }
       } catch {
-        // fall through to on-device Turkish female TTS
+        // fall through to on-device native TTS
       }
     }
 
-    // 2. Fallback to Android on-device Turkish female voice (with working Stop button)
-    if (window.KupurAndroid && typeof window.KupurAndroid.speakTurkish === 'function') {
+    // 2. Fallback to Android on-device TTS in the exact requested language (TR or EN)
+    if (window.KupurAndroid && typeof window.KupurAndroid.speakWithLang === 'function') {
       state.nativeTtsActive = true;
       showAudioBar(label, false);
       syncAudioPlayIcons(true);
-      $('audio-cur').textContent = 'Canlı';
-      $('audio-dur').textContent = 'Ses';
-      window.KupurAndroid.speakTurkish(clean);
+      $('audio-cur').textContent = '00:00';
+      $('audio-dur').textContent = speechLang.toUpperCase();
+      window.KupurAndroid.speakWithLang(clean, speechLang);
       return;
     }
 
     if ('speechSynthesis' in window) {
       const utter = new SpeechSynthesisUtterance(clean);
-      utter.lang = 'tr-TR';
+      utter.lang = speechLang === 'en' ? 'en-GB' : 'tr-TR';
       utter.onend = () => stopAllSpeech(false);
       state.nativeTtsActive = true;
       showAudioBar(label, false);
@@ -451,26 +544,23 @@ async function speakTextWithPocketTTS(text, label, articleId = null) {
     return;
   }
 
-  state.speakingArticleId = articleId;
-  renderFeed();
-  showAudioBar(`Ses hazırlanıyor: ${label}`, true);
-
+  // Local Windows / server mode: FAST progressive chunked streaming (~0.5s EN, ~2-3s TR)
   try {
-    const res = await fetch('./api/tts/speak', {
+    const res = await fetch('./api/tts/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: clean, voice: 'female_3', emotion: 'sakin' }),
+      body: JSON.stringify({ text: clean, lang: speechLang, voice: 'female_3', emotion: 'sakin' }),
     });
     const data = await res.json();
-    if (!data.ok || !data.audioUrl) {
+    if (!data.ok || !data.firstChunkUrl) {
       showAudioBar('Seslendirme şu an başlatılamadı', false);
       showToast('Seslendirme başlatılamadı');
       state.speakingArticleId = null;
       renderFeed();
       return;
     }
-    playAudioUrl(data.audioUrl, label);
-  } catch (err) {
+    startProgressiveSession(data, label);
+  } catch {
     showAudioBar('Bağlantı kurulamadı', false);
     showToast('Bağlantı kurulamadı');
     state.speakingArticleId = null;
@@ -478,16 +568,71 @@ async function speakTextWithPocketTTS(text, label, articleId = null) {
   }
 }
 
-async function speakArticle(article, fullTextOverride = null) {
-  const title = isForeign(article) && article.titleTr ? article.titleTr : article.title;
-  const body =
-    fullTextOverride ||
-    (isForeign(article) && article.summaryTr ? article.summaryTr : article.summary) ||
-    '';
-  const script = body && !body.toLowerCase().startsWith(title.toLowerCase().slice(0, 28))
-    ? `${article.sourceName}. ${title}. ${body}`
-    : `${article.sourceName}. ${body || title}`;
-  await speakTextWithPocketTTS(script, `${article.sourceName} — ${title}`, article.id);
+async function loadFullArticleParagraphs(article) {
+  if (article.link.includes('news.google.com') || article.link.includes('youtube.com')) {
+    return null;
+  }
+  if (state.mode === 'android' && window.KupurAndroid && typeof window.KupurAndroid.extractArticleJson === 'function') {
+    try {
+      const raw = window.KupurAndroid.extractArticleJson(article.link);
+      const data = JSON.parse(raw);
+      if (data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length) return data;
+    } catch {
+      return null;
+    }
+  }
+  if (state.mode === 'local') {
+    try {
+      const res = await fetch(`./api/article?url=${encodeURIComponent(article.link)}`);
+      const data = await res.json();
+      if (data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length) return data;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+async function speakArticle(article, opts = {}) {
+  const { fullArticle = false, forceLang = null, fullTextOverride = null } = opts;
+  const foreign = isForeign(article);
+  // Respect user's active language selection (Orijinal EN vs Türkçe Çeviri)
+  const speechLang = forceLang || (foreign && !shouldShowTr(article) ? 'en' : 'tr');
+  const title = speechLang === 'tr' && foreign && article.titleTr ? article.titleTr : article.title;
+
+  let body = fullTextOverride || '';
+  if (!body && fullArticle) {
+    showAudioBar(`Tam metin alınıyor: ${title}`, true);
+    const extracted = await loadFullArticleParagraphs(article);
+    if (extracted && extracted.paragraphs && extracted.paragraphs.length) {
+      let paras = extracted.paragraphs;
+      if (foreign && speechLang === 'tr') {
+        showAudioBar(`Tam metin Türkçeye çevriliyor...`, true);
+        const trParas = await translateLiveOnDemand(paras, article.lang || 'en');
+        if (trParas && trParas.length) paras = trParas;
+      }
+      body = paras.join('\n\n');
+      if (state.activeArticle && state.activeArticle.id === article.id) {
+        state.readerFullParasOrig = extracted.paragraphs;
+        if (foreign && speechLang === 'tr') state.readerFullParasTr = body.split('\n\n');
+        renderReaderContent();
+        $('btn-fetch-full')?.classList.add('hidden');
+      }
+    }
+  }
+
+  if (!body) {
+    body =
+      (speechLang === 'tr' && foreign && article.summaryTr ? article.summaryTr : article.summary) ||
+      article.content ||
+      '';
+  }
+
+  const script =
+    body && !body.toLowerCase().startsWith(title.toLowerCase().slice(0, 28))
+      ? `${title}.\n\n${body}`
+      : body || title;
+  await speakTextWithPocketTTS(script, `${article.sourceName} — ${title}`, article.id, speechLang);
 }
 
 function initAudioControls() {
@@ -520,6 +665,16 @@ function initAudioControls() {
   audio.addEventListener('play', () => syncAudioPlayIcons(true));
   audio.addEventListener('pause', () => syncAudioPlayIcons(false));
   audio.addEventListener('ended', () => {
+    // Advance seamlessly to next pre-rendered chunk in progressive session
+    if (state.activeSession && state.activeSession.currentIdx + 1 < state.activeSession.totalChunks) {
+      state.activeSession.currentIdx += 1;
+      const s = state.activeSession;
+      updateAudioVoiceTag(s.lang, s);
+      const nextUrl = `./api/tts/chunk/${s.sessionId}/${s.currentIdx}.${s.ext}`;
+      playAudioUrl(nextUrl, s.label);
+      return;
+    }
+    state.activeSession = null;
     syncAudioPlayIcons(false);
     state.speakingArticleId = null;
     renderFeed();
@@ -699,7 +854,14 @@ async function runMultiBriefing(andSpeak) {
     $('briefing-note').classList.add('hidden');
     resultBox.classList.remove('hidden');
 
-    if (andSpeak && data.audio) {
+    if (andSpeak && data.session) {
+      if (data.session.ok && data.session.firstChunkUrl) {
+        startProgressiveSession(data.session, `Sesli Özet Bülten (${data.articleCount} haber)`);
+      } else {
+        showAudioBar('Seslendirme şu an başlatılamadı', false);
+        showToast('Seslendirme şu an başlatılamadı');
+      }
+    } else if (andSpeak && data.audio) {
       if (data.audio.ok && data.audio.audioUrl) {
         playAudioUrl(data.audio.audioUrl, `Sesli Özet Bülten (${data.articleCount} haber)`);
       } else {
@@ -746,6 +908,386 @@ async function loadStockPhotos() {
   }
 }
 
+async function loadTopicsConfig() {
+  try {
+    const res = await fetch('./data/topics.json', { cache: 'no-cache' });
+    if (res.ok) {
+      const data = await res.json();
+      state.topicGroups = Array.isArray(data.groups) ? data.groups : [];
+    }
+  } catch {
+    state.topicGroups = [];
+  }
+}
+
+/* ==================== TOPIC ALERTS & NOTIFICATIONS ==================== */
+const STRICT_ACRONYMS = new Set([
+  'abd', 'ab', 'bm', 'nato', 'töp', 'hes', 'kyk', 'sgk', 'ttb', 'tmmob',
+  'tbmm', 'aym', 'aihm', 'mhrs', 'isig', 'rtük', 'disk', 'kesk', 'u.s.',
+  'eu', 'war', 'g20', 'brics', 'çedes', 'lgbt', 'lgbti',
+]);
+
+function getAllTopicsFlat() {
+  const out = [];
+  for (const g of state.topicGroups) {
+    for (const t of g.topics || []) out.push(t);
+  }
+  return out;
+}
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function keywordMatchesText(haystackLower, kwRaw) {
+  const kw = (kwRaw || '').trim().toLocaleLowerCase('tr-TR');
+  if (!kw) return false;
+  const escaped = escapeRegExp(kw);
+  const left = '(?:^|[^a-zçğıöşü0-9])';
+  const right = STRICT_ACRONYMS.has(kw) ? '(?=$|[^a-zçğıöşü0-9])' : '';
+  return new RegExp(`${left}${escaped}${right}`, 'i').test(haystackLower);
+}
+
+function getArticleSearchText(item) {
+  return `${item.title || ''} ${item.titleTr || ''} ${item.summary || ''} ${item.summaryTr || ''} ${item.sourceName || ''}`.toLocaleLowerCase('tr-TR');
+}
+
+function matchItemToTopic(item, topic) {
+  if (topic.id === 'top-alanlar' && item.tab === 'top') return true;
+  const hay = getArticleSearchText(item);
+  return (topic.keywords || []).some((kw) => keywordMatchesText(hay, kw));
+}
+
+function getCustomKeywordList() {
+  return (state.customAlertKeywords || '')
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+}
+
+function matchItemToSelectedTopics(item) {
+  const topics = getAllTopicsFlat().filter((t) => state.selectedTopics.has(t.id));
+  const matchedLabels = [];
+  const hay = getArticleSearchText(item);
+  for (const t of topics) {
+    if ((t.id === 'top-alanlar' && item.tab === 'top') || (t.keywords || []).some((kw) => keywordMatchesText(hay, kw))) {
+      matchedLabels.push(t.label);
+    }
+  }
+  for (const customKw of getCustomKeywordList()) {
+    if (keywordMatchesText(hay, customKw)) {
+      matchedLabels.push(`#${customKw}`);
+    }
+  }
+  return matchedLabels;
+}
+
+function persistAlertPrefs() {
+  localStorage.setItem(STORAGE.alertsEnabled, state.alertsEnabled ? '1' : '0');
+  saveJsonStorage(STORAGE.selectedTopics, Array.from(state.selectedTopics));
+  localStorage.setItem(STORAGE.customAlertKeywords, state.customAlertKeywords);
+
+  const selectedTopicObjects = getAllTopicsFlat()
+    .filter((t) => state.selectedTopics.has(t.id))
+    .map((t) => ({ id: t.id, label: t.label, keywords: t.keywords }));
+  const payload = {
+    enabled: state.alertsEnabled,
+    topics: selectedTopicObjects,
+    customKeywords: getCustomKeywordList(),
+  };
+
+  if (window.KupurAndroid && typeof window.KupurAndroid.saveTopicPreferencesJson === 'function') {
+    try {
+      window.KupurAndroid.saveTopicPreferencesJson(JSON.stringify(payload));
+    } catch {
+      // ignore
+    }
+  } else if (state.mode === 'local') {
+    fetch('./api/alerts/prefs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  }
+}
+
+function requestNativeNotificationPermission() {
+  if (window.KupurAndroid && typeof window.KupurAndroid.requestNotificationPermission === 'function') {
+    window.KupurAndroid.requestNotificationPermission();
+  } else if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission().catch(() => {});
+  }
+}
+
+function dispatchNativeNotification(title, body, articleId = '', topicLabel = '') {
+  const cleanTitle = decodeHtmlEntities(title || 'KÜPÜR');
+  const cleanBody = decodeHtmlEntities(body || '');
+  if (window.KupurAndroid && typeof window.KupurAndroid.sendTopicNotification === 'function') {
+    window.KupurAndroid.sendTopicNotification(cleanTitle, cleanBody, articleId, topicLabel);
+    return;
+  }
+  if (state.mode === 'local') {
+    fetch('./api/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: cleanTitle, body: cleanBody, articleId, topic: topicLabel }),
+    }).catch(() => {});
+    return;
+  }
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      const n = new Notification(cleanTitle, { body: cleanBody, icon: './icons/icon-192.png' });
+      n.onclick = () => {
+        window.focus();
+        if (articleId) openArticleById(articleId);
+      };
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function checkNewItemsForTopicAlerts(items, allowNotify = true) {
+  if (!Array.isArray(items) || !items.length) return;
+
+  // On very first run, record current items as baseline so user isn't flooded with old articles
+  if (!state.alertBaselineReady) {
+    for (const it of items) {
+      if (it.id) state.alertSeenIds.add(it.id);
+    }
+    const trimmed = Array.from(state.alertSeenIds).slice(-2500);
+    state.alertSeenIds = new Set(trimmed);
+    state.alertBaselineReady = true;
+    saveJsonStorage(STORAGE.alertSeenIds, trimmed);
+    return;
+  }
+
+  const newMatched = [];
+  for (const it of items) {
+    if (!it.id || state.alertSeenIds.has(it.id)) continue;
+    state.alertSeenIds.add(it.id);
+    if (!state.alertsEnabled || !allowNotify) continue;
+    if (state.selectedTopics.size === 0 && getCustomKeywordList().length === 0) continue;
+    if (state.disabledSources.has(it.sourceId)) continue;
+    const labels = matchItemToSelectedTopics(it);
+    if (labels.length) {
+      newMatched.push({ item: it, topicLabel: labels[0], allTopics: labels });
+    }
+  }
+
+  const trimmedSeen = Array.from(state.alertSeenIds).slice(-2500);
+  state.alertSeenIds = new Set(trimmedSeen);
+  saveJsonStorage(STORAGE.alertSeenIds, trimmedSeen);
+
+  if (!newMatched.length) return;
+
+  // Prepend matched items to inbox
+  for (const m of newMatched.slice(0, 20)) {
+    const entry = {
+      id: m.item.id,
+      title: getDisplayTitle(m.item),
+      sourceName: m.item.sourceName,
+      topicLabel: m.topicLabel,
+      timestamp: m.item.timestamp || Math.floor(Date.now() / 1000),
+      unread: true,
+    };
+    state.alertInbox = [entry, ...state.alertInbox.filter((x) => x.id !== entry.id)].slice(0, 50);
+  }
+  saveJsonStorage(STORAGE.alertInbox, state.alertInbox);
+  renderAlertsBadge();
+  if (!$('alerts-overlay')?.classList.contains('hidden')) {
+    renderAlertsDrawer();
+  }
+
+  // Deliver native OS notifications (up to 3 individual alerts, or 1 grouped summary if more)
+  if (newMatched.length <= 3) {
+    for (const m of newMatched) {
+      dispatchNativeNotification(
+        `${m.topicLabel} · ${m.item.sourceName}`,
+        getDisplayTitle(m.item),
+        m.item.id,
+        m.topicLabel
+      );
+    }
+  } else {
+    const first = newMatched[0];
+    dispatchNativeNotification(
+      `${newMatched.length} yeni konu haberi`,
+      `${first.topicLabel}: ${getDisplayTitle(first.item)} (+${newMatched.length - 1} haber daha)`,
+      first.item.id,
+      first.topicLabel
+    );
+  }
+  showToast(`🔔 ${newMatched.length} yeni konu bildirimi geldi`);
+}
+
+function renderAlertsBadge() {
+  const unread = state.alertInbox.filter((x) => x.unread).length;
+  const badge = $('alerts-count');
+  const btn = $('btn-alerts');
+  if (!badge || !btn) return;
+  badge.textContent = unread > 99 ? '99+' : String(unread);
+  badge.classList.toggle('hidden', unread === 0);
+  btn.classList.toggle('active', state.alertsEnabled && unread > 0);
+}
+
+function openAlertsDrawer() {
+  renderAlertsDrawer();
+  $('alerts-overlay').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function renderAlertsDrawer() {
+  const toggle = $('alert-master-toggle');
+  const statusEl = $('alert-master-status');
+  const customInput = $('alert-custom-keywords');
+  const allTopics = getAllTopicsFlat();
+  const selCount = state.selectedTopics.size;
+  const kwCount = getCustomKeywordList().length;
+
+  if (toggle) toggle.checked = state.alertsEnabled;
+  if (customInput && document.activeElement !== customInput) {
+    customInput.value = state.customAlertKeywords;
+  }
+
+  if (statusEl) {
+    if (!state.alertsEnabled) {
+      statusEl.textContent = 'Bildirimler kapalı — istediğiniz zaman açabilirsiniz';
+    } else if (selCount === 0 && kwCount === 0) {
+      statusEl.textContent = 'Açık — bildirim almak için aşağıdan en az 1 konu veya anahtar kelime seçin';
+    } else {
+      const kwNote = kwCount > 0 ? ` + ${kwCount} özel kelime` : '';
+      statusEl.textContent = `Açık · ${selCount}/${allTopics.length} konu seçili${kwNote}`;
+    }
+  }
+
+  const allItems = getAllItems();
+  const groupsBox = $('topics-groups');
+  if (groupsBox) {
+    groupsBox.innerHTML = state.topicGroups
+      .map((grp) => {
+        const grpTopics = grp.topics || [];
+        const allSelected = grpTopics.length > 0 && grpTopics.every((t) => state.selectedTopics.has(t.id));
+        const chipsHtml = grpTopics
+          .map((topic) => {
+            const sel = state.selectedTopics.has(topic.id);
+            const matchCnt = allItems.reduce((acc, it) => acc + (matchItemToTopic(it, topic) ? 1 : 0), 0);
+            return `
+              <button type="button" class="topic-chip ${sel ? 'selected' : ''}" data-topic-id="${escapeHtml(topic.id)}">
+                <span>${escapeHtml(topic.label)}</span>
+                <span class="topic-chip-cnt">${matchCnt}</span>
+              </button>
+            `;
+          })
+          .join('');
+        return `
+          <div class="topic-group">
+            <div class="topic-group-head">
+              <span class="topic-group-title">${escapeHtml(grp.label)}</span>
+              <button type="button" class="topic-group-toggle" data-topic-group="${escapeHtml(grp.id)}">
+                ${allSelected ? 'Grubu Kaldır' : 'Grubu Seç'}
+              </button>
+            </div>
+            <div class="topic-chips">${chipsHtml}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    groupsBox.querySelectorAll('[data-topic-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tid = btn.dataset.topicId;
+        if (state.selectedTopics.has(tid)) {
+          state.selectedTopics.delete(tid);
+        } else {
+          state.selectedTopics.add(tid);
+          if (!state.alertsEnabled) {
+            state.alertsEnabled = true;
+            requestNativeNotificationPermission();
+          }
+        }
+        persistAlertPrefs();
+        renderAlertsBadge();
+        renderAlertsDrawer();
+      });
+    });
+
+    groupsBox.querySelectorAll('[data-topic-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gid = btn.dataset.topicGroup;
+        const grp = state.topicGroups.find((g) => g.id === gid);
+        if (!grp) return;
+        const allSel = grp.topics.every((t) => state.selectedTopics.has(t.id));
+        for (const t of grp.topics) {
+          if (allSel) state.selectedTopics.delete(t.id);
+          else state.selectedTopics.add(t.id);
+        }
+        if (!allSel && !state.alertsEnabled) {
+          state.alertsEnabled = true;
+          requestNativeNotificationPermission();
+        }
+        persistAlertPrefs();
+        renderAlertsBadge();
+        renderAlertsDrawer();
+      });
+    });
+  }
+
+  const inbox = $('alerts-inbox');
+  if (inbox) {
+    if (!state.alertInbox.length) {
+      inbox.innerHTML = `
+        <div class="briefing-empty">
+          Henüz yeni konu bildirimi yok.<br/>
+          Seçtiğiniz konularda yeni haber düştüğünde burada listelenir ve cihazınıza bildirim gönderilir.
+        </div>
+      `;
+    } else {
+      inbox.innerHTML = state.alertInbox
+        .map(
+          (entry) => `
+            <div class="alert-inbox-item ${entry.unread ? 'unread' : ''}" data-alert-article="${escapeHtml(entry.id)}">
+              <div class="alert-inbox-meta">
+                <span class="alert-topic-tag">${escapeHtml(entry.topicLabel)}</span>
+                <span>${escapeHtml(entry.sourceName)}</span>
+                <span>·</span>
+                <span class="mono">${escapeHtml(formatRelativeTime('', entry.timestamp) || 'yeni')}</span>
+              </div>
+              <div class="alert-inbox-title">${escapeHtml(decodeHtmlEntities(entry.title))}</div>
+            </div>
+          `
+        )
+        .join('');
+
+      inbox.querySelectorAll('[data-alert-article]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const aid = el.dataset.alertArticle;
+          const found = state.alertInbox.find((x) => x.id === aid);
+          if (found) found.unread = false;
+          saveJsonStorage(STORAGE.alertInbox, state.alertInbox);
+          renderAlertsBadge();
+          closeOverlays();
+          openArticleById(aid);
+        });
+      });
+    }
+  }
+}
+
+function openArticleById(articleId) {
+  if (!articleId) return;
+  const art = getAllItems().find((it) => it.id === articleId);
+  if (art) {
+    openReader(art);
+  } else {
+    showToast('Haber akışta bulunamadı');
+  }
+}
+
+window.__kupurOpenArticleById = (articleId) => {
+  openArticleById(articleId);
+};
+
 function configureAutoRefreshTimer() {
   if (state.autoRefreshTimer) {
     clearInterval(state.autoRefreshTimer);
@@ -762,6 +1304,32 @@ function configureAutoRefreshTimer() {
 }
 
 /* ==================== DATA LOADING ==================== */
+function applyFeedPayload(payload, prevIds = null, opts = {}) {
+  const { showUpdatedToast = false, silent = false } = opts;
+  state.tabs = payload.tabs || [];
+  state.topDirectory = payload.topDirectory || [];
+  state.sources = payload.sources || [];
+  state.sourceStatus = payload.sourceStatus || [];
+  state.items = payload.items || [];
+  state.generatedAt = payload.generatedAt || '';
+  state.lastFetchAtMs = Date.now();
+
+  if (!state.tabs.some((t) => t.id === state.activeTab) && state.tabs.length) {
+    state.activeTab = state.tabs[0].id;
+  }
+
+  renderAll();
+  checkNewItemsForTopicAlerts(state.items, true);
+  if (showUpdatedToast) {
+    if (silent && prevIds) {
+      const added = state.items.filter((it) => !prevIds.has(it.id)).length;
+      if (added > 0) showToast(`${added} yeni haber akışa eklendi`);
+    } else if (!silent) {
+      showToast('Küpür akışı güncellendi');
+    }
+  }
+}
+
 async function loadFeeds(forceRefresh = false, opts = {}) {
   const silent = Boolean(opts && opts.silent);
   const refreshBtn = $('btn-refresh');
@@ -770,8 +1338,40 @@ async function loadFeeds(forceRefresh = false, opts = {}) {
 
   const prevIds = new Set(state.items.map((it) => it.id));
 
+  // 1. Native Android APK: instant cache-first boot + non-blocking background refresh
+  if (window.KupurAndroid && typeof window.KupurAndroid.getCachedFeedsJson === 'function') {
+    state.mode = 'android';
+    if (!forceRefresh) {
+      try {
+        const raw = window.KupurAndroid.getCachedFeedsJson();
+        if (raw) {
+          applyFeedPayload(JSON.parse(raw));
+        }
+      } catch (err) {
+        console.error('Android cached feed load failed:', err);
+      }
+      refreshBtn.classList.remove('spinning');
+      // Refresh live feeds silently in background if stale so startup is instant (<200ms)
+      const isStale =
+        typeof window.KupurAndroid.isFeedsCacheStale === 'function'
+          ? window.KupurAndroid.isFeedsCacheStale()
+          : true;
+      if (isStale && typeof window.KupurAndroid.refreshFeedsAsync === 'function') {
+        window.KupurAndroid.refreshFeedsAsync(false);
+      }
+      return;
+    }
+
+    // Manual or scheduled refresh on Android: run asynchronously without freezing UI
+    if (typeof window.KupurAndroid.refreshFeedsAsync === 'function') {
+      state._pendingAndroidPrevIds = prevIds;
+      state._pendingAndroidSilent = silent;
+      window.KupurAndroid.refreshFeedsAsync(!silent);
+      return;
+    }
+  }
+
   let payload = null;
-  // 1. Native Android APK live internet bridge (direct RSS + HD photos + translation, no server needed)
   if (window.KupurAndroid && typeof window.KupurAndroid.getFeedsJson === 'function') {
     try {
       const raw = window.KupurAndroid.getFeedsJson(Boolean(forceRefresh));
@@ -843,6 +1443,7 @@ async function loadFeeds(forceRefresh = false, opts = {}) {
   }
 
   renderAll();
+  checkNewItemsForTopicAlerts(state.items, true);
   if (forceRefresh) {
     if (silent) {
       const added = state.items.filter((it) => !prevIds.has(it.id)).length;
@@ -852,6 +1453,25 @@ async function loadFeeds(forceRefresh = false, opts = {}) {
     }
   }
 }
+
+window.__kupurOnBackgroundFeeds = (ok, isManual) => {
+  $('btn-refresh')?.classList.remove('spinning');
+  if (!ok || !window.KupurAndroid || typeof window.KupurAndroid.getCachedFeedsJson !== 'function') {
+    if (isManual) showToast('Akış güncellenemedi, bağlantıyı kontrol edin');
+    return;
+  }
+  try {
+    const raw = window.KupurAndroid.getCachedFeedsJson();
+    if (!raw) return;
+    const payload = JSON.parse(raw);
+    const prevIds = state._pendingAndroidPrevIds || new Set(state.items.map((it) => it.id));
+    const silent = isManual ? false : Boolean(state._pendingAndroidSilent ?? true);
+    state._pendingAndroidPrevIds = null;
+    applyFeedPayload(payload, prevIds, { showUpdatedToast: true, silent });
+  } catch (err) {
+    console.error('Background feed apply failed:', err);
+  }
+};
 
 async function refreshCustomSources() {
   if (!state.customSources.length || state.mode !== 'local') {
@@ -924,15 +1544,15 @@ function syncAiSettingsUi() {
 function buildClientBriefing(articles) {
   if (articles.length === 1) {
     const a = articles[0];
-    const t = isForeign(a) && a.titleTr ? a.titleTr : a.title;
-    const s = isForeign(a) && a.summaryTr ? a.summaryTr : (a.summary || '');
+    const t = decodeHtmlEntities(isForeign(a) && a.titleTr ? a.titleTr : a.title);
+    const s = decodeHtmlEntities(isForeign(a) && a.summaryTr ? a.summaryTr : (a.summary || ''));
     return `${a.sourceName} kaynaklı haberin özeti: ${t}. ${s}`.trim();
   }
   const leads = ['İlk olarak', 'İkinci haberimiz', 'Bir diğer başlık', 'Sıradaki haber', 'Devamında', 'Ayrıca', 'Son olarak'];
   const lines = [`Günün seçili ${articles.length} haberinin öne çıkan başlıkları şöyle.`];
   articles.forEach((a, idx) => {
-    const t = isForeign(a) && a.titleTr ? a.titleTr : a.title;
-    const s = isForeign(a) && a.summaryTr ? a.summaryTr : (a.summary || '');
+    const t = decodeHtmlEntities(isForeign(a) && a.titleTr ? a.titleTr : a.title);
+    const s = decodeHtmlEntities(isForeign(a) && a.summaryTr ? a.summaryTr : (a.summary || ''));
     const lead = idx === articles.length - 1 && articles.length > 2 ? 'Son olarak' : leads[Math.min(idx, leads.length - 2)];
     lines.push(`${lead} ${a.sourceName} gündeminden aktarıyoruz. ${t}. ${s}`.trim());
   });
@@ -999,6 +1619,7 @@ function renderAll() {
 
   renderBookmarkBadge();
   renderBriefingBadge();
+  renderAlertsBadge();
   renderTabs();
   renderSectionHeader();
   renderTopDirectory();
@@ -1019,11 +1640,12 @@ function renderTabs() {
   const mobile = $('mobile-tabs');
 
   const isMobile = window.innerWidth <= 767;
+  const mobileLabels = { sol: 'Sol', turkiye: 'Türkiye', yerel: 'Yerel', dunya: 'Dünya', top: 'TÖP' };
   desktop.innerHTML = state.tabs
     .map((tab, i) => {
       const active = !state.bookmarkMode && state.activeTab === tab.id;
       const cnt = getTabItemCount(tab.id);
-      const label = isMobile ? (tab.id === 'top' ? 'TÖP' : (tab.shortLabel || tab.label)) : tab.label;
+      const label = isMobile ? (mobileLabels[tab.id] || tab.shortLabel || tab.label) : tab.label;
       if (tab.id === 'top') {
         return `
           <button type="button" class="tab-btn tab-btn-top ${active ? 'active' : ''}" data-tab="top">
@@ -1411,7 +2033,7 @@ function renderCardAudioButtons(item) {
 
 function renderTrToggleBtn(item) {
   if (!isForeign(item)) return '';
-  if (!hasTranslation(item) && state.mode !== 'local') return '';
+  if (!hasTranslation(item) && !canLiveTranslate()) return '';
   const active = shouldShowTr(item);
   return `<button type="button" class="tr-pill-btn ${active ? 'active' : ''}" data-tr-toggle-id="${escapeHtml(item.id)}" title="${active ? 'Orijinal metne dön' : 'Türkçeye çevir'}">${active ? 'Orijinal' : 'TR Çevir'}</button>`;
 }
@@ -1638,15 +2260,15 @@ function openReader(article) {
   }
 
   const trBar = $('reader-translate-bar');
-  const canTranslate = isForeign(article) && (hasTranslation(article) || state.mode === 'local');
+  const canTranslate = isForeign(article) && (hasTranslation(article) || canLiveTranslate());
   trBar.classList.toggle('hidden', !canTranslate);
 
   $('reader-original-link').href = article.link;
 
   const fullBtn = $('btn-fetch-full');
-  const isLocal = state.mode === 'local';
+  const canExtract = state.mode === 'local' || state.mode === 'android';
   const isGoogleRedirect = article.link.includes('news.google.com') || article.link.includes('youtube.com');
-  fullBtn.classList.toggle('hidden', !isLocal || isGoogleRedirect);
+  fullBtn.classList.toggle('hidden', !canExtract || isGoogleRedirect);
   fullBtn.disabled = false;
   fullBtn.textContent = 'Tam Metni Okuma Modunda Getir';
 
@@ -1678,7 +2300,7 @@ function renderReaderContent() {
     ? 'Türkçe çeviri gösteriliyor · Orijinal metne tek tıkla dönebilirsiniz'
     : 'Orijinal dilde gösteriliyor · İsterseniz Türkçeye çevirebilirsiniz';
 
-  $('reader-title').textContent = useTr && art.titleTr ? art.titleTr : art.title;
+  $('reader-title').textContent = decodeHtmlEntities(useTr && art.titleTr ? art.titleTr : art.title);
 
   let paras;
   if (state.readerFullParasOrig) {
@@ -1691,7 +2313,7 @@ function renderReaderContent() {
     paras = (rawText || fallback).split(/\n+/).map((p) => p.trim()).filter(Boolean);
   }
 
-  $('reader-body').innerHTML = paras.map((p) => `<p>${escapeHtml(p)}</p>`).join('');
+  $('reader-body').innerHTML = paras.map((p) => `<p>${escapeHtml(decodeHtmlEntities(p))}</p>`).join('');
 }
 
 async function setReaderLanguage(lang) {
@@ -1700,16 +2322,16 @@ async function setReaderLanguage(lang) {
   state.readerLang = lang;
 
   if (lang === 'tr') {
-    if (state.readerFullParasOrig && !state.readerFullParasTr && state.mode === 'local') {
+    if (state.readerFullParasOrig && !state.readerFullParasTr && canLiveTranslate()) {
       $('reader-tr-note').textContent = 'Tam metin Türkçeye çevriliyor...';
       const trParas = await translateLiveOnDemand(state.readerFullParasOrig, art.lang || 'en');
-      if (trParas) state.readerFullParasTr = trParas;
-    } else if (!hasTranslation(art) && state.mode === 'local') {
+      if (trParas) state.readerFullParasTr = trParas.map((p) => decodeHtmlEntities(p));
+    } else if (!hasTranslation(art) && canLiveTranslate()) {
       $('reader-tr-note').textContent = 'Türkçeye çevriliyor...';
       const res = await translateLiveOnDemand([art.title, art.summary || ''], art.lang || 'en');
       if (res) {
-        art.titleTr = res[0] || art.title;
-        art.summaryTr = res[1] || art.summary;
+        art.titleTr = decodeHtmlEntities(res[0] || art.title);
+        art.summaryTr = decodeHtmlEntities(res[1] || art.summary);
       }
     }
   }
@@ -1769,9 +2391,8 @@ async function fetchFullArticleInReader() {
   btn.disabled = true;
   btn.textContent = 'Metin getiriliyor...';
   try {
-    const res = await fetch(`./api/article?url=${encodeURIComponent(art.link)}`);
-    const data = await res.json();
-    if (data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length) {
+    const data = await loadFullArticleParagraphs(art);
+    if (data && data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length) {
       state.readerFullParasOrig = data.paragraphs;
       if (data.image && $('reader-figure').classList.contains('hidden')) {
         $('reader-image').src = data.image;
@@ -1796,6 +2417,7 @@ function closeOverlays() {
   $('reader-overlay').classList.add('hidden');
   $('sources-overlay').classList.add('hidden');
   $('briefing-overlay').classList.add('hidden');
+  $('alerts-overlay')?.classList.add('hidden');
   document.body.style.overflow = '';
 }
 
@@ -2040,6 +2662,76 @@ function bindEvents() {
 
   $('btn-refresh').addEventListener('click', () => loadFeeds(true));
   $('btn-briefing').addEventListener('click', openBriefingDrawer);
+  $('btn-alerts')?.addEventListener('click', openAlertsDrawer);
+
+  $('alert-master-toggle')?.addEventListener('change', (e) => {
+    state.alertsEnabled = Boolean(e.target.checked);
+    if (state.alertsEnabled) {
+      requestNativeNotificationPermission();
+      // Record current items as seen baseline so turning on only notifies on NEW arrivals
+      if (!state.alertBaselineReady && state.items.length) {
+        checkNewItemsForTopicAlerts(state.items, false);
+      }
+      showToast('Konu bildirimleri açıldı');
+    } else {
+      showToast('Konu bildirimleri kapatıldı');
+    }
+    persistAlertPrefs();
+    renderAlertsBadge();
+    renderAlertsDrawer();
+  });
+
+  $('btn-topics-all')?.addEventListener('click', () => {
+    for (const t of getAllTopicsFlat()) state.selectedTopics.add(t.id);
+    if (!state.alertsEnabled) {
+      state.alertsEnabled = true;
+      requestNativeNotificationPermission();
+    }
+    persistAlertPrefs();
+    renderAlertsBadge();
+    renderAlertsDrawer();
+    showToast('Tüm konular seçildi');
+  });
+
+  $('btn-topics-none')?.addEventListener('click', () => {
+    state.selectedTopics.clear();
+    persistAlertPrefs();
+    renderAlertsBadge();
+    renderAlertsDrawer();
+    showToast('Konu seçimleri temizlendi');
+  });
+
+  $('btn-save-custom-keywords')?.addEventListener('click', () => {
+    state.customAlertKeywords = ($('alert-custom-keywords')?.value || '').trim();
+    if (state.customAlertKeywords && !state.alertsEnabled) {
+      state.alertsEnabled = true;
+      requestNativeNotificationPermission();
+    }
+    persistAlertPrefs();
+    renderAlertsDrawer();
+    showToast('Özel anahtar kelimeler kaydedildi');
+  });
+
+  $('btn-alert-test')?.addEventListener('click', () => {
+    requestNativeNotificationPermission();
+    const first = getAllItems()[0];
+    const sampleTitle = first ? getDisplayTitle(first) : 'Seçtiğiniz konularda yeni haber geldiğinde bu şekilde bildirim alacaksınız.';
+    dispatchNativeNotification(
+      'KÜPÜR · Konu Bildirimi Testi',
+      sampleTitle,
+      first ? first.id : '',
+      'Test'
+    );
+    showToast('Test bildirimi gönderildi');
+  });
+
+  $('btn-alerts-mark-read')?.addEventListener('click', () => {
+    state.alertInbox = [];
+    saveJsonStorage(STORAGE.alertInbox, []);
+    renderAlertsBadge();
+    renderAlertsDrawer();
+    showToast('Bildirim geçmişi temizlendi');
+  });
 
   $('btn-bookmarks').addEventListener('click', () => {
     state.bookmarkMode = !state.bookmarkMode;
@@ -2158,14 +2850,24 @@ function bindEvents() {
   $('reader-lang-orig').addEventListener('click', () => setReaderLanguage('orig'));
   $('reader-lang-tr').addEventListener('click', () => setReaderLanguage('tr'));
 
+  $('btn-reader-listen-full')?.addEventListener('click', () => {
+    const art = state.activeArticle;
+    if (!art) return;
+    const speechLang = isForeign(art) && state.readerLang === 'orig' ? 'en' : 'tr';
+    const existingFull = state.readerFullParasOrig
+      ? (speechLang === 'tr' && isForeign(art) && state.readerFullParasTr
+          ? state.readerFullParasTr
+          : state.readerFullParasOrig
+        ).join('\n\n')
+      : null;
+    speakArticle(art, { fullArticle: true, forceLang: speechLang, fullTextOverride: existingFull });
+  });
+
   $('btn-reader-listen').addEventListener('click', () => {
     const art = state.activeArticle;
     if (!art) return;
-    const useTr = state.readerLang === 'tr' && isForeign(art);
-    const fullText = state.readerFullParasOrig
-      ? (useTr && state.readerFullParasTr ? state.readerFullParasTr : state.readerFullParasOrig).join('\n\n')
-      : null;
-    speakArticle(art, fullText);
+    const speechLang = isForeign(art) && state.readerLang === 'orig' ? 'en' : 'tr';
+    speakArticle(art, { fullArticle: false, forceLang: speechLang });
   });
 
   $('btn-reader-summarize').addEventListener('click', summarizeCurrentReaderArticle);
@@ -2294,7 +2996,7 @@ function bindEvents() {
       $('search-bar').classList.remove('hidden');
       $('btn-search-toggle').classList.add('active');
       $('search-input').focus();
-    } else if (['1', '2', '3', '4'].includes(e.key)) {
+    } else if (['1', '2', '3', '4', '5'].includes(e.key)) {
       const idx = Number(e.key) - 1;
       if (state.tabs[idx]) selectTab(state.tabs[idx].id);
     }
@@ -2328,8 +3030,12 @@ async function init() {
   bindEvents();
   registerServiceWorker();
   configureAutoRefreshTimer();
-  await loadStockPhotos();
-  loadFeeds(false);
+  // Start feed loading immediately in parallel with stock photos & topics config so first paint is instant
+  const auxPromise = Promise.all([loadStockPhotos(), loadTopicsConfig()]);
+  await loadFeeds(false);
+  await auxPromise;
+  renderAlertsBadge();
+  if (state.activeTab === 'top') renderFeed();
 }
 
 init();

@@ -1,0 +1,169 @@
+{
+  "groups": [
+    {
+      "id": "jeopolitik",
+      "label": "Dünya & Jeopolitik",
+      "topics": [
+        {
+          "id": "dunya-gundemi",
+          "label": "Dünya Gündemi",
+          "keywords": ["küresel", "uluslararası", "birleşmiş milletler", "g20", "brics", "diplomasi", "zirve", "dış politika", "global", "united nations", "diplomacy"]
+        },
+        {
+          "id": "orta-dogu",
+          "label": "Orta Doğu & Filistin",
+          "keywords": ["orta doğu", "ortadoğu", "filistin", "gazze", "israil", "lübnan", "suriye", "iran", "ırak", "yemen", "batı şeria", "kudüs", "hamas", "hizbullah", "middle east", "gaza", "palestine", "israel", "syria", "lebanon"]
+        },
+        {
+          "id": "abd",
+          "label": "ABD",
+          "keywords": ["abd", "amerika birleşik devletleri", "washington", "beyaz saray", "trump", "kongre", "pentagon", "senato", "united states", "white house", "u.s."]
+        },
+        {
+          "id": "avrupa-ab",
+          "label": "Avrupa & AB",
+          "keywords": ["avrupa birliği", "avrupa parlamentosu", "brüksel", "almanya", "fransa", "ingiltere", "italya", "ispanya", "yunanistan", "avrupa komisyonu", "european union", "brussels", "europe"]
+        },
+        {
+          "id": "nato-savas",
+          "label": "NATO, Savaş & Silahlanma",
+          "keywords": ["nato", "savaş", "ateşkes", "hava saldırısı", "füze", "askeri operasyon", "işgal", "silahlanma", "savunma bütçesi", "ukrayna", "rusya", "ceasefire", "airstrike", "military", "war"]
+        },
+        {
+          "id": "latin-amerika",
+          "label": "Latin Amerika & Küba",
+          "keywords": ["küba", "havana", "venezuela", "brezilya", "arjantin", "kolombiya", "meksika", "şili", "latin amerika", "cuba", "latin america"]
+        },
+        {
+          "id": "asya-afrika",
+          "label": "Asya, Çin & Afrika",
+          "keywords": ["çin", "pekin", "tayvan", "hindistan", "japonya", "güney kore", "kuzey kore", "afrika", "sudan", "kongo", "etiyopya", "china", "beijing", "taiwan", "africa", "sudan"]
+        }
+      ]
+    },
+    {
+      "id": "emek-ekonomi",
+      "label": "Emek, Sınıf & Ekonomi",
+      "topics": [
+        {
+          "id": "isci-direnisleri",
+          "label": "İşçi Sınıfı Direnişleri & Grevler",
+          "keywords": ["grev", "işçi direnişi", "direnen işçi", "iş bırakma", "lokavt", "sendika", "işten çıkarma", "kıdem tazminatı", "taşeron", "maden işçisi", "tersane", "liman işçisi", "kurye", "tekstil işçisi", "fabrika işgali", "direniş", "strike", "union", "workers"]
+        },
+        {
+          "id": "ekonomi-gecim",
+          "label": "Ekonomi, Enflasyon & Geçim",
+          "keywords": ["enflasyon", "asgari ücret", "emekli maaşı", "zam", "vergi", "yoksulluk", "açlık sınırı", "yoksulluk sınırı", "kira", "hayat pahalılığı", "faiz", "merkez bankası", "bütçe", "özelleştirme"]
+        },
+        {
+          "id": "kamu-emekcileri",
+          "label": "Kamu Emekçileri & Meslek Örgütleri",
+          "keywords": ["kamu işçisi", "kamu emekçisi", "memur", "öğretmen", "sağlık emekçisi", "hekim", "kesk", "disk", "ttb", "tmmob", "toplu sözleşme", "atama"]
+        },
+        {
+          "id": "is-cinayetleri",
+          "label": "İş Cinayetleri & İş Güvenliği",
+          "keywords": ["iş cinayeti", "iş kazası", "isig", "iş sağlığı", "iş güvenliği", "meslek hastalığı", "şantiye", "maden faciası"]
+        }
+      ]
+    },
+    {
+      "id": "turkiye-haklar",
+      "label": "Türkiye Siyaseti & Hak Mücadeleleri",
+      "topics": [
+        {
+          "id": "turkiye-siyaset",
+          "label": "Türkiye Siyaseti & Meclis",
+          "keywords": ["tbmm", "meclis", "iktidar", "muhalefet", "seçim", "belediye", "kayyum", "kayyım", "kabine", "anayasa", "cumhurbaşkanı", "erken seçim"]
+        },
+        {
+          "id": "hukuk-cezaevleri",
+          "label": "Hukuk, Yargı & Cezaevleri",
+          "keywords": ["cezaevi", "tutuklu", "gözaltı", "mahkeme", "yargı", "dava", "tahliye", "insan hakları", "ifade özgürlüğü", "basın özgürlüğü", "aym", "aihm", "hasta mahpus", "işkence"]
+        },
+        {
+          "id": "kadin-feminist",
+          "label": "Kadın & Feminist Mücadele",
+          "keywords": ["kadın", "feminist", "feminizm", "kadına yönelik şiddet", "kadın cinayeti", "istanbul sözleşmesi", "8 mart", "25 kasım", "mor dayanışma", "kampüs cadıları", "patriyarka"]
+        },
+        {
+          "id": "lgbti-haklari",
+          "label": "LGBTİ+ Hakları",
+          "keywords": ["lgbti", "lgbt", "onur yürüyüşü", "pride", "trans", "kuir", "nefret suçu", "kaos gl", "cinsel yönelim"]
+        },
+        {
+          "id": "genclik-universite",
+          "label": "Gençlik, Üniversite & Eğitim",
+          "keywords": ["üniversite", "öğrenci", "kampüs", "kyk", "yurt", "burs", "lise", "eğitim", "rektör", "boğaziçi", "odtü", "gençlik", "akademi"]
+        },
+        {
+          "id": "cocuk-haklari",
+          "label": "Çocuk Hakları & Çocuk İşçiliği",
+          "keywords": ["çocuk hakları", "çocuk işçiliği", "çocuk işçi", "mesem", "kreş", "çocuk yoksulluğu", "her yer çocuk"]
+        },
+        {
+          "id": "kurt-sorunu",
+          "label": "Kürt Sorunu & Demokrasi",
+          "keywords": ["kürt", "barış", "demokratik çözüm", "anadil", "kayyım", "diyarbakır", "rojava", "kuzey doğu suriye"]
+        },
+        {
+          "id": "alevi-laiklik",
+          "label": "Alevi Hareketi & Laiklik",
+          "keywords": ["alevi", "cemevi", "laiklik", "eşit yurttaşlık", "yol erenleri", "pirha", "diyanet", "çedes", "zorunlu din dersi"]
+        }
+      ]
+    },
+    {
+      "id": "ekoloji-yasam",
+      "label": "Ekoloji, Kent & Yaşam",
+      "topics": [
+        {
+          "id": "ekoloji-iklim",
+          "label": "Ekoloji, İklim & Doğa Direnişleri",
+          "keywords": ["iklim krizi", "ekoloji", "maden", "kaz dağları", "akbelen", "orman yangını", "hes", "nükleer", "termik santral", "kuraklık", "su hakkı", "çevre", "climate"]
+        },
+        {
+          "id": "kent-deprem",
+          "label": "Kent Hakkı, Barınma & Deprem",
+          "keywords": ["deprem", "kentsel dönüşüm", "barınma", "konut", "rant", "yeşil alan", "ulaşım", "afet", "hatay", "konteyner"]
+        },
+        {
+          "id": "goc-multeci",
+          "label": "Göç & Mülteci Hakları",
+          "keywords": ["göçmen", "mülteci", "sığınmacı", "göç rotası", "geri gönderme", "sınır dışı", "migrant", "refugee"]
+        },
+        {
+          "id": "saglik-sosyal",
+          "label": "Sağlık & Sosyal Güvenlik",
+          "keywords": ["sağlık sistemi", "hastane", "ilaç", "mhrs", "sgk", "sosyal güvenlik", "aile hekimi", "randevu"]
+        }
+      ]
+    },
+    {
+      "id": "alanlar-kultur",
+      "label": "Özel Alanlar, Teori & Kültür",
+      "topics": [
+        {
+          "id": "top-alanlar",
+          "label": "TÖP & Bağlı Alanlar",
+          "keywords": ["toplumsal özgürlük partisi", "töp", "perihan koca", "el yazmaları", "mor dayanışma", "özgürlükçü gençlik", "kampüs cadıları", "her yer çocuk", "ekmek ve onur", "yol erenleri"]
+        },
+        {
+          "id": "teori-analiz",
+          "label": "Teori, Analiz & Sol Tartışmalar",
+          "keywords": ["marksizm", "sosyalizm", "kapitalizm", "emperyalizm", "sınıf mücadelesi", "manifesto", "söyleşi", "dosya", "teori", "socialism", "capitalism"]
+        },
+        {
+          "id": "kultur-medya",
+          "label": "Kültür, Sanat & Medya",
+          "keywords": ["sinema", "tiyatro", "edebiyat", "kitap", "sansür", "rtük", "festival", "sergi", "müzik", "gazetecilik"]
+        },
+        {
+          "id": "teknoloji-ai",
+          "label": "Yapay Zekâ & Dijital Haklar",
+          "keywords": ["yapay zekâ", "yapay zeka", "algoritma", "dijital gözetim", "erişim engeli", "veri gizliliği", "siber", "artificial intelligence"]
+        }
+      ]
+    }
+  ]
+}
