@@ -9,6 +9,8 @@ local_settings.json
 *.tmp
 build_pyi/
 KUPUR.exe
+KUPUR.apk
+android-app/local.properties
 android-app/app/build/
 android-app/.gradle/
 android-app/build/

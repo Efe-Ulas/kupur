@@ -14,6 +14,7 @@ const STORAGE = {
   view: 'kupur.view',
   translateForeign: 'kupur.translateForeign',
   autoRefreshMin: 'kupur.autoRefreshMin',
+  voiceServerUrl: 'kupur.voiceServerUrl',
   disabledSources: 'kupur.disabledSources',
   bookmarks: 'kupur.bookmarks',
   readIds: 'kupur.readIds',
@@ -183,7 +184,9 @@ const state = {
   ttsStatus: null,
   aiStatus: null,
   speakingArticleId: null,
+  nativeTtsActive: false,
   speedIdx: 0,
+  voiceServerUrl: localStorage.getItem(STORAGE.voiceServerUrl) || 'http://192.168.1.105:8765',
   stockPhotos: {},
   resolvedImageMap: new Map(),
   autoRefreshMin: Number(localStorage.getItem(STORAGE.autoRefreshMin) ?? '10'),
@@ -373,6 +376,28 @@ function playAudioUrl(audioUrl, label) {
   });
 }
 
+function stopAllSpeech(hideBar = false) {
+  const audio = $('audio-el');
+  audio.pause();
+  audio.currentTime = 0;
+  if (hideBar) {
+    audio.removeAttribute('src');
+    audio.load();
+    $('audio-bar').classList.add('hidden');
+    document.body.classList.remove('has-audio-bar');
+  }
+  if (window.KupurAndroid && typeof window.KupurAndroid.stopSpeech === 'function') {
+    window.KupurAndroid.stopSpeech();
+  }
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+  state.nativeTtsActive = false;
+  state.speakingArticleId = null;
+  syncAudioPlayIcons(false);
+  renderFeed();
+}
+
 async function speakTextWithPocketTTS(text, label, articleId = null) {
   const clean = (text || '').trim();
   if (!clean) {
@@ -380,19 +405,46 @@ async function speakTextWithPocketTTS(text, label, articleId = null) {
     return;
   }
 
+  stopAllSpeech(false);
+
   if (state.mode !== 'local') {
+    state.speakingArticleId = articleId;
+    renderFeed();
+    showAudioBar(`Ses hazırlanıyor: ${label}`, true);
+
+    // 1. On Android APK: first try configured KÜPÜR Pocket TTS (female_3) audio server if reachable
+    if (window.KupurAndroid && typeof window.KupurAndroid.fetchPocketTtsBase64 === 'function' && state.voiceServerUrl) {
+      await new Promise((r) => setTimeout(r, 30));
+      try {
+        const b64 = window.KupurAndroid.fetchPocketTtsBase64(state.voiceServerUrl, clean);
+        if (b64 && b64.length > 100) {
+          playAudioUrl(`data:audio/wav;base64,${b64}`, label);
+          return;
+        }
+      } catch {
+        // fall through to on-device Turkish female TTS
+      }
+    }
+
+    // 2. Fallback to Android on-device Turkish female voice (with working Stop button)
     if (window.KupurAndroid && typeof window.KupurAndroid.speakTurkish === 'function') {
-      window.KupurAndroid.speakTurkish(clean);
+      state.nativeTtsActive = true;
       showAudioBar(label, false);
-      showToast('Sesli okuma başlatıldı');
+      syncAudioPlayIcons(true);
+      $('audio-cur').textContent = 'Canlı';
+      $('audio-dur').textContent = 'Ses';
+      window.KupurAndroid.speakTurkish(clean);
       return;
     }
+
     if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(clean);
       utter.lang = 'tr-TR';
+      utter.onend = () => stopAllSpeech(false);
+      state.nativeTtsActive = true;
+      showAudioBar(label, false);
+      syncAudioPlayIcons(true);
       window.speechSynthesis.speak(utter);
-      showToast('Sesli okuma başlatıldı');
     } else {
       showToast('Sesli okuma şu an kullanılamıyor');
     }
@@ -442,10 +494,27 @@ function initAudioControls() {
   const audio = $('audio-el');
   const seek = $('audio-seek');
 
+  window.__kupurOnNativeTtsEnded = () => {
+    state.nativeTtsActive = false;
+    state.speakingArticleId = null;
+    syncAudioPlayIcons(false);
+    renderFeed();
+  };
+
   $('audio-play-btn').addEventListener('click', () => {
+    if (state.nativeTtsActive) {
+      stopAllSpeech(false);
+      showToast('Seslendirme durduruldu');
+      return;
+    }
     if (!audio.src) return;
     if (audio.paused) audio.play().catch(() => {});
     else audio.pause();
+  });
+
+  $('audio-stop-btn')?.addEventListener('click', () => {
+    stopAllSpeech(true);
+    showToast('Seslendirme durduruldu');
   });
 
   audio.addEventListener('play', () => syncAudioPlayIcons(true));
@@ -478,17 +547,14 @@ function initAudioControls() {
     state.speedIdx = (state.speedIdx + 1) % PLAYBACK_SPEEDS.length;
     const rate = PLAYBACK_SPEEDS[state.speedIdx];
     audio.playbackRate = rate;
+    if (window.KupurAndroid && typeof window.KupurAndroid.setSpeechRate === 'function') {
+      window.KupurAndroid.setSpeechRate(rate);
+    }
     $('audio-speed-btn').textContent = `${rate.toFixed(rate % 1 === 0 ? 1 : 2)}×`;
   });
 
   $('audio-close-btn').addEventListener('click', () => {
-    audio.pause();
-    audio.removeAttribute('src');
-    audio.load();
-    $('audio-bar').classList.add('hidden');
-    document.body.classList.remove('has-audio-bar');
-    state.speakingArticleId = null;
-    renderFeed();
+    stopAllSpeech(true);
   });
 }
 
@@ -664,6 +730,9 @@ function applyTheme(theme) {
   localStorage.setItem(STORAGE.theme, theme);
   const meta = $('meta-theme-color');
   if (meta) meta.content = theme === 'dark' ? '#111110' : '#F4F0E6';
+  if (window.KupurAndroid && typeof window.KupurAndroid.setThemeColors === 'function') {
+    window.KupurAndroid.setThemeColors(theme === 'dark');
+  }
 }
 
 async function loadStockPhotos() {
@@ -949,15 +1018,17 @@ function renderTabs() {
   const desktop = $('desktop-tabs');
   const mobile = $('mobile-tabs');
 
+  const isMobile = window.innerWidth <= 767;
   desktop.innerHTML = state.tabs
     .map((tab, i) => {
       const active = !state.bookmarkMode && state.activeTab === tab.id;
       const cnt = getTabItemCount(tab.id);
+      const label = isMobile ? (tab.id === 'top' ? 'TÖP' : (tab.shortLabel || tab.label)) : tab.label;
       if (tab.id === 'top') {
         return `
           <button type="button" class="tab-btn tab-btn-top ${active ? 'active' : ''}" data-tab="top">
             <img src="./icons/top-logo.svg" alt="" class="tab-top-logo" />
-            <span>${escapeHtml(tab.label)}</span>
+            <span>${escapeHtml(label)}</span>
             <span class="tab-count">${cnt}</span>
           </button>
         `;
@@ -965,7 +1036,7 @@ function renderTabs() {
       return `
         <button type="button" class="tab-btn ${active ? 'active' : ''}" data-tab="${escapeHtml(tab.id)}">
           <span class="tab-num">0${i + 1}</span>
-          <span>${escapeHtml(tab.label)}</span>
+          <span>${escapeHtml(label)}</span>
           <span class="tab-count">${cnt}</span>
         </button>
       `;
@@ -2163,6 +2234,18 @@ function bindEvents() {
 
   $('btn-fetch-full').addEventListener('click', fetchFullArticleInReader);
   $('add-source-form').addEventListener('submit', handleAddCustomSource);
+  const voiceBox = $('android-voice-box');
+  if (voiceBox && window.KupurAndroid) {
+    voiceBox.classList.remove('hidden');
+    const vInput = $('voice-server-input');
+    if (vInput) vInput.value = state.voiceServerUrl;
+    $('btn-save-voice-server')?.addEventListener('click', () => {
+      state.voiceServerUrl = (vInput?.value || '').trim();
+      localStorage.setItem(STORAGE.voiceServerUrl, state.voiceServerUrl);
+      showToast('Ses sunucusu adresi kaydedildi');
+    });
+  }
+
   $('ai-provider-select').addEventListener('change', toggleAiProviderRows);
   $('ai-settings-form').addEventListener('submit', handleSaveAiSettings);
 

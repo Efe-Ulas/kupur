@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#F4F0E6" id="meta-theme-color" />
   <meta name="description" content="KÜPÜR — Sol/sosyalist mecra, Türkiye, Dünya ve TÖP & Alanlar için fotoğraflı, Türkçe çevirili ve sesli özet destekli medya takip uygulaması." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/app.css?v=7" />
+  <link rel="stylesheet" href="./css/app.css?v=8" />
 </head>
 <body>
   <div class="paper-grain" aria-hidden="true"></div>
@@ -190,6 +190,10 @@
         </div>
 
         <div class="audio-controls">
+          <button type="button" class="audio-mini-btn audio-stop-btn" id="audio-stop-btn" aria-label="Durdur" title="Durdur">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>
+            <span class="stop-label">Durdur</span>
+          </button>
           <button type="button" class="audio-mini-btn mono" id="audio-speed-btn" title="Oynatma hızı">1.0×</button>
           <a class="audio-mini-btn hidden" id="audio-download-btn" download="kupur-sesli-ozet.wav" title="WAV olarak indir" aria-label="WAV indir">↓</a>
           <button type="button" class="audio-mini-btn" id="audio-close-btn" aria-label="Oynatıcıyı kapat" title="Kapat">×</button>
@@ -347,6 +351,18 @@
           </div>
         </div>
 
+        <!-- Voice Server Address (for Android remote audio sync) -->
+        <div class="add-source-form hidden" id="android-voice-box">
+          <div class="form-title">Ses Sunucusu (Opsiyonel)</div>
+          <div class="form-row">
+            <input type="url" id="voice-server-input" placeholder="http://192.168.1.105:8765" />
+          </div>
+          <div class="form-footer">
+            <span class="form-hint">Bilgisayarınızla aynı ağdayken yüksek kalite seslendirme kullanır.</span>
+            <button type="button" class="outline-btn btn-sm" id="btn-save-voice-server">Kaydet</button>
+          </div>
+        </div>
+
         <!-- AI Summary Settings -->
         <form class="add-source-form" id="ai-settings-form">
           <div class="form-title">Yapay Zekâ Özet Ayarları</div>
@@ -408,6 +424,6 @@
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=8"></script>
+  <script type="module" src="./js/app.js?v=9"></script>
 </body>
 </html>

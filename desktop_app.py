@@ -48,7 +48,7 @@ def main() -> None:
     STORE.start_auto_refresh_loop(10 * 60)
     preload_in_background()
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), BultenHandler)
+    httpd = ThreadingHTTPServer(("0.0.0.0", port), BultenHandler)
     srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     srv_thread.start()
 

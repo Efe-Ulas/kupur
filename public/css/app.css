@@ -2080,19 +2080,17 @@ body.has-audio-bar .drawer-body {
   background: rgba(255, 255, 255, 0.12);
 }
 
-@media (max-width: 767px) {
-  .audio-bar {
-    bottom: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom, 0px));
-  }
-  body.has-audio-bar .main-content {
-    padding-bottom: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom, 0px) + 96px);
-  }
-  .audio-voice-tag {
-    display: none;
-  }
-  .briefing-actions {
-    grid-template-columns: 1fr;
-  }
+.audio-stop-btn {
+  gap: 5px;
+  padding: 0 9px;
+  border-color: var(--accent);
+  color: #fff;
+  background: rgba(185, 40, 32, 0.25);
+  font-weight: 500;
+}
+
+.audio-stop-btn:hover {
+  background: var(--accent);
 }
 
 /* ==================== TOAST ==================== */
@@ -2140,22 +2138,79 @@ body.has-audio-bar .drawer-body {
   .edition-strip,
   .brand-tagline,
   .icon-btn-text .btn-label,
-  .desktop-tabs,
   .ctrl-label {
     display: none;
   }
 
+  /* Comfortable, reachable top masthead with generous breathing room below status bar */
+  .masthead {
+    padding-top: 8px;
+  }
+
   .masthead-inner {
-    height: 54px;
+    height: 58px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .masthead-actions {
+    gap: 2px;
+  }
+
+  .icon-btn {
+    height: 40px;
+    min-width: 38px;
+    padding: 0 7px;
   }
 
   .brand-title {
     font-size: 21px;
   }
 
+  /* Show 4 section tabs directly under KÜPÜR masthead (instead of bottom bar) */
+  .desktop-tabs {
+    display: block;
+    border-top: 1px solid var(--rule);
+    background: var(--surface);
+  }
+
+  .desktop-tabs-inner {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 6px 10px;
+  }
+
+  .tab-btn {
+    justify-content: center;
+    padding: 8px 4px;
+    gap: 5px;
+    font-size: 12px;
+    border-radius: var(--radius);
+  }
+
+  .tab-num,
+  .tab-count {
+    display: none;
+  }
+
+  .tab-btn-top {
+    margin: 0;
+    padding: 7px 5px;
+  }
+
+  .tab-btn-top.active::after {
+    bottom: -7px;
+  }
+
+  .tab-top-logo {
+    width: 16px;
+    height: 18px;
+  }
+
   .main-content {
     padding-top: 14px;
-    padding-bottom: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom, 0px) + 28px);
+    padding-bottom: 40px;
   }
 
   .section-meta-row {
@@ -2199,51 +2254,29 @@ body.has-audio-bar .drawer-body {
     grid-template-columns: 1fr;
   }
 
+  /* Bottom navigation bar disabled per user preference — tabs live right under KÜPÜR */
   .mobile-tabs {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    position: fixed;
-    left: 0;
-    right: 0;
+    display: none !important;
+  }
+
+  .audio-bar {
     bottom: 0;
-    z-index: 50;
-    background: var(--surface);
-    border-top: 1px solid var(--rule);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
-  .mobile-tab-btn {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    height: var(--mobile-nav-h);
-    background: none;
-    border: none;
-    color: var(--ink-3);
-    font-size: 11px;
-    font-weight: 500;
-    padding: 4px 2px;
+  body.has-audio-bar .main-content {
+    padding-bottom: 104px;
   }
 
-  .mobile-tab-btn.active {
-    color: var(--accent);
-    font-weight: 600;
+  .audio-voice-tag,
+  .stop-label {
+    display: none;
   }
 
-  .mobile-tab-btn.active::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 18%;
-    right: 18%;
-    height: 2.5px;
-    background: var(--accent);
+  .briefing-actions {
+    grid-template-columns: 1fr;
   }
 
   .toast {
-    bottom: calc(var(--mobile-nav-h) + 16px);
+    bottom: 24px;
   }
 }
