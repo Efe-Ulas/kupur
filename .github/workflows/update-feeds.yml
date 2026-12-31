@@ -2,8 +2,8 @@ name: Haber Akisini Guncelle ve Yayinla
 
 on:
   schedule:
-    # Her 20 dakikada bir otomatik guncelleme
-    - cron: '*/20 * * * *'
+    # Her 30 dakikada bir otomatik guncelleme
+    - cron: '*/30 * * * *'
   workflow_dispatch:
   push:
     branches: [ main ]
@@ -37,6 +37,8 @@ jobs:
 
       - name: GitHub Pages ayarla
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: PWA dosyalarini paketle
         uses: actions/upload-pages-artifact@v3

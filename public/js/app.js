@@ -14,7 +14,6 @@ const STORAGE = {
   view: 'kupur.view',
   translateForeign: 'kupur.translateForeign',
   autoRefreshMin: 'kupur.autoRefreshMin',
-  voiceServerUrl: 'kupur.voiceServerUrl',
   disabledSources: 'kupur.disabledSources',
   bookmarks: 'kupur.bookmarks',
   readIds: 'kupur.readIds',
@@ -192,8 +191,8 @@ const state = {
   speakingArticleId: null,
   nativeTtsActive: false,
   activeSession: null, // { sessionId, totalChunks, currentIdx, ext, label, lang }
+  cloudSession: null, // Android network-independent Pocket TTS progressive session
   speedIdx: 0,
-  voiceServerUrl: localStorage.getItem(STORAGE.voiceServerUrl) || 'http://192.168.1.105:8765',
   stockPhotos: {},
   resolvedImageMap: new Map(),
   autoRefreshMin: Number(localStorage.getItem(STORAGE.autoRefreshMin) ?? '10'),
@@ -439,6 +438,11 @@ function stopAllSpeech(hideBar = false) {
     }).catch(() => {});
   }
   state.activeSession = null;
+  state.cloudSession = null;
+
+  if (window.KupurAndroid && typeof window.KupurAndroid.cancelCloudPocketSession === 'function') {
+    window.KupurAndroid.cancelCloudPocketSession();
+  }
 
   const audio = $('audio-el');
   audio.pause();
@@ -501,28 +505,37 @@ async function speakTextWithPocketTTS(text, label, articleId = null, lang = 'tr'
   showAudioBar(`Ses hazırlanıyor: ${cleanLabel}`, true);
 
   if (state.mode !== 'local') {
-    // 1. On Android APK: try configured KÜPÜR audio server if reachable (supports both TR female_3 & EN)
-    if (window.KupurAndroid && typeof window.KupurAndroid.fetchRemoteTtsJson === 'function' && state.voiceServerUrl) {
-      await new Promise((r) => setTimeout(r, 30));
+    // 1. On Android APK: Network-independent Pocket TTS Turkish (female_3) progressive streaming (works on ANY 5G/4G/Wi-Fi)
+    if (
+      speechLang === 'tr' &&
+      window.KupurAndroid &&
+      typeof window.KupurAndroid.startCloudPocketSession === 'function'
+    ) {
       try {
-        const raw = window.KupurAndroid.fetchRemoteTtsJson(state.voiceServerUrl, clean, speechLang);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed.b64 && parsed.b64.length > 100) {
-            const mime = parsed.mime || (speechLang === 'en' ? 'audio/mpeg' : 'audio/wav');
-            playAudioUrl(`data:${mime};base64,${parsed.b64}`, label);
-            return;
-          }
+        const raw = window.KupurAndroid.startCloudPocketSession(clean, 'female_3', 'sakin');
+        const sess = JSON.parse(raw);
+        if (sess && sess.ok && sess.sessionId) {
+          state.cloudSession = {
+            sessionId: sess.sessionId,
+            totalChunks: sess.totalChunks || 1,
+            currentIdx: -1,
+            waitingForIdx: 0,
+            readyUrls: {},
+            label: cleanLabel,
+            lang: 'tr',
+            fallbackText: clean,
+          };
+          return;
         }
       } catch {
-        // fall through to on-device native TTS
+        // fall through to offline fallback below
       }
     }
 
-    // 2. Fallback to Android on-device TTS in the exact requested language (TR or EN)
+    // 2. English narration (or offline fallback if Pocket TTS unreachable) via Android native TTS
     if (window.KupurAndroid && typeof window.KupurAndroid.speakWithLang === 'function') {
       state.nativeTtsActive = true;
-      showAudioBar(label, false);
+      showAudioBar(cleanLabel, false);
       syncAudioPlayIcons(true);
       $('audio-cur').textContent = '00:00';
       $('audio-dur').textContent = speechLang.toUpperCase();
@@ -646,6 +659,42 @@ function initAudioControls() {
     renderFeed();
   };
 
+  window.__kupurOnCloudTtsChunk = (sid, idx, url, total, err) => {
+    const s = state.cloudSession;
+    if (!s || s.sessionId !== sid) return;
+    if (err || !url) {
+      if (idx === 0) {
+        // Offline / temporary service hiccup fallback to device TTS
+        const fbText = s.fallbackText;
+        const fbLabel = s.label;
+        state.cloudSession = null;
+        if (window.KupurAndroid && typeof window.KupurAndroid.speakWithLang === 'function') {
+          state.nativeTtsActive = true;
+          showAudioBar(fbLabel, false);
+          syncAudioPlayIcons(true);
+          $('audio-cur').textContent = '00:00';
+          $('audio-dur').textContent = 'TR';
+          window.KupurAndroid.speakWithLang(fbText, 'tr');
+        } else {
+          showAudioBar('Seslendirme şu an başlatılamadı', false);
+        }
+      } else if (s.waitingForIdx === idx) {
+        state.cloudSession = null;
+        syncAudioPlayIcons(false);
+        state.speakingArticleId = null;
+        renderFeed();
+      }
+      return;
+    }
+    s.readyUrls[idx] = url;
+    if (s.waitingForIdx === idx) {
+      s.waitingForIdx = -1;
+      s.currentIdx = idx;
+      updateAudioVoiceTag('tr', s);
+      playAudioUrl(url, s.label);
+    }
+  };
+
   $('audio-play-btn').addEventListener('click', () => {
     if (state.nativeTtsActive) {
       stopAllSpeech(false);
@@ -664,8 +713,40 @@ function initAudioControls() {
 
   audio.addEventListener('play', () => syncAudioPlayIcons(true));
   audio.addEventListener('pause', () => syncAudioPlayIcons(false));
+  audio.addEventListener('error', () => {
+    if (state.cloudSession && state.cloudSession.currentIdx === 0) {
+      const fbText = state.cloudSession.fallbackText;
+      const fbLabel = state.cloudSession.label;
+      state.cloudSession = null;
+      if (window.KupurAndroid && typeof window.KupurAndroid.cancelCloudPocketSession === 'function') {
+        window.KupurAndroid.cancelCloudPocketSession();
+      }
+      if (window.KupurAndroid && typeof window.KupurAndroid.speakWithLang === 'function') {
+        state.nativeTtsActive = true;
+        showAudioBar(fbLabel, false);
+        syncAudioPlayIcons(true);
+        $('audio-cur').textContent = '00:00';
+        $('audio-dur').textContent = 'TR';
+        window.KupurAndroid.speakWithLang(fbText, 'tr');
+      }
+    }
+  });
   audio.addEventListener('ended', () => {
-    // Advance seamlessly to next pre-rendered chunk in progressive session
+    // Advance seamlessly to next pre-rendered chunk in Android network-independent Pocket TTS session
+    if (state.cloudSession && state.cloudSession.currentIdx + 1 < state.cloudSession.totalChunks) {
+      const s = state.cloudSession;
+      const nextIdx = s.currentIdx + 1;
+      if (s.readyUrls[nextIdx]) {
+        s.currentIdx = nextIdx;
+        updateAudioVoiceTag('tr', s);
+        playAudioUrl(s.readyUrls[nextIdx], s.label);
+      } else {
+        s.waitingForIdx = nextIdx;
+        showAudioBar(`Sonraki bölüm hazırlanıyor: ${s.label}`, true);
+      }
+      return;
+    }
+    // Advance seamlessly to next pre-rendered chunk in local Windows progressive session
     if (state.activeSession && state.activeSession.currentIdx + 1 < state.activeSession.totalChunks) {
       state.activeSession.currentIdx += 1;
       const s = state.activeSession;
@@ -674,6 +755,7 @@ function initAudioControls() {
       playAudioUrl(nextUrl, s.label);
       return;
     }
+    state.cloudSession = null;
     state.activeSession = null;
     syncAudioPlayIcons(false);
     state.speakingArticleId = null;
@@ -2936,17 +3018,6 @@ function bindEvents() {
 
   $('btn-fetch-full').addEventListener('click', fetchFullArticleInReader);
   $('add-source-form').addEventListener('submit', handleAddCustomSource);
-  const voiceBox = $('android-voice-box');
-  if (voiceBox && window.KupurAndroid) {
-    voiceBox.classList.remove('hidden');
-    const vInput = $('voice-server-input');
-    if (vInput) vInput.value = state.voiceServerUrl;
-    $('btn-save-voice-server')?.addEventListener('click', () => {
-      state.voiceServerUrl = (vInput?.value || '').trim();
-      localStorage.setItem(STORAGE.voiceServerUrl, state.voiceServerUrl);
-      showToast('Ses sunucusu adresi kaydedildi');
-    });
-  }
 
   $('ai-provider-select').addEventListener('change', toggleAiProviderRows);
   $('ai-settings-form').addEventListener('submit', handleSaveAiSettings);

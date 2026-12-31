@@ -46,6 +46,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private val bgExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val ttsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val ttsSessionSeq = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile
     private var refreshingFeeds = false
     private var pendingArticleIdFromNotif: String? = null
@@ -53,6 +55,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     companion object {
         private const val NOTIF_CHANNEL_ID = "kupur_topic_alerts"
         private const val REQ_POST_NOTIF = 1042
+        private const val POCKET_TTS_SPACE_API = "https://wite-tech-pocket-tts-turkish.hf.space/gradio_api/call/synthesize"
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -243,10 +246,124 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        ttsSessionSeq.incrementAndGet()
         bgExecutor.shutdownNow()
+        ttsExecutor.shutdownNow()
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
+    }
+
+    private fun normalizeTurkishForPocket(text: String): String {
+        var s = text.trim()
+        s = s.replace(Regex("https?://\\S+"), "")
+        s = s.replace(Regex("[*_`#>~]+"), "")
+        s = s.replace('“', '"').replace('”', '"').replace('’', '\'').replace('‘', '\'')
+        s = s.replace("–", " - ").replace("—", ", ").replace("…", ".")
+        s = s.replace(Regex("%\\s*(\\d+(?:[.,]\\d+)?)"), "yüzde $1")
+        s = s.replace(Regex("(\\d+(?:[.,]\\d+)?)\\s*%"), "yüzde $1")
+        s = s.replace(Regex("\\bTL\\b"), "Türk lirası")
+        s = s.replace(Regex("\\s*[|•·↗]\\s*"), ", ")
+        s = s.replace(Regex("[ \\t]+"), " ")
+        return s.trim()
+    }
+
+    private fun splitPocketChunks(text: String): List<String> {
+        val clean = normalizeTurkishForPocket(text).take(24000)
+        if (clean.isBlank()) return emptyList()
+        val firstMax = 125
+        val bodyMax = 270
+        val sentences = clean
+            .split(Regex("\\n+"))
+            .flatMap { p -> p.trim().split(Regex("(?<=[.!?])\\s+")) }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        val out = mutableListOf<String>()
+        var buf = ""
+        fun flush() {
+            if (buf.isNotBlank()) out.add(buf.trim())
+            buf = ""
+        }
+        for (sent in sentences) {
+            val limit = if (out.isEmpty()) firstMax else bodyMax
+            if (sent.length > limit) {
+                flush()
+                for (w in sent.split(Regex("\\s+"))) {
+                    val curLim = if (out.isEmpty()) firstMax else bodyMax
+                    if (buf.length + w.length + 1 > curLim && buf.isNotBlank()) flush()
+                    buf = if (buf.isEmpty()) w else "$buf $w"
+                }
+                if (out.isEmpty()) flush()
+            } else {
+                if (buf.length + sent.length + 1 > limit && buf.isNotBlank()) flush()
+                buf = if (buf.isEmpty()) sent else "$buf $sent"
+                if (out.isEmpty() && buf.length >= 35) flush()
+            }
+        }
+        flush()
+        return out
+    }
+
+    private fun callPocketSpaceChunk(chunkText: String, voice: String, emotion: String): String {
+        val submitConn = (URL(POCKET_TTS_SPACE_API).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 15000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("User-Agent", "Mozilla/5.0 KupurAndroid/1.5")
+        }
+        val bodyJson = org.json.JSONObject()
+            .put("data", JSONArray().put(chunkText).put(voice).put(emotion))
+            .toString()
+        submitConn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
+        if (submitConn.responseCode !in 200..299) {
+            val code = submitConn.responseCode
+            submitConn.disconnect()
+            throw RuntimeException("HTTP $code")
+        }
+        val submitResp = submitConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        submitConn.disconnect()
+        val eventId = org.json.JSONObject(submitResp).optString("event_id")
+        if (eventId.isBlank()) throw RuntimeException("event_id missing")
+
+        val sseConn = (URL("$POCKET_TTS_SPACE_API/$eventId").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 35000
+            setRequestProperty("Accept", "text/event-stream")
+            setRequestProperty("User-Agent", "Mozilla/5.0 KupurAndroid/1.5")
+        }
+        var lastEvent = ""
+        var audioUrl = ""
+        try {
+            sseConn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.startsWith("event:")) {
+                        lastEvent = line.substringAfter("event:").trim()
+                    } else if (line.startsWith("data:")) {
+                        val payload = line.substringAfter("data:").trim()
+                        if (lastEvent == "error") {
+                            throw RuntimeException("Space synthesis error")
+                        }
+                        if (lastEvent == "complete" && payload.startsWith("[")) {
+                            val arr = JSONArray(payload)
+                            val obj = arr.optJSONObject(0)
+                            val u = obj?.optString("url") ?: ""
+                            if (u.startsWith("http")) {
+                                audioUrl = u
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            sseConn.disconnect()
+        }
+        if (audioUrl.isBlank()) throw RuntimeException("Audio URL missing")
+        return audioUrl
     }
 
     inner class KupurJsBridge {
@@ -298,59 +415,57 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         /**
-         * Calls a reachable KÜPÜR audio server (TR Pocket TTS female_3 or EN neural voice)
-         * and returns JSON { b64, mime }, or empty string if unreachable.
+         * Network-independent Pocket TTS Turkish (female_3) progressive streaming.
+         * Works on ANY network (5G/4G/Wi-Fi) without needing the PC on the same LAN.
          */
         @JavascriptInterface
-        fun fetchRemoteTtsJson(serverBaseUrl: String, text: String, lang: String): String {
-            val base = serverBaseUrl.trim().trimEnd('/')
-            if (!base.startsWith("http://") && !base.startsWith("https://")) return ""
-            return try {
-                val speakUrl = URL("$base/api/tts/speak")
-                val conn = (speakUrl.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 2500
-                    readTimeout = 45000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                }
-                val payload = org.json.JSONObject()
-                    .put("text", text.take(12000))
-                    .put("lang", lang)
-                    .put("voice", "female_3")
-                    .put("emotion", "sakin")
-                    .toString()
-                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                if (conn.responseCode != 200) {
-                    conn.disconnect()
-                    return ""
-                }
-                val respText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                conn.disconnect()
-                val obj = org.json.JSONObject(respText)
-                if (!obj.optBoolean("ok", false)) return ""
-                val audioPath = obj.optString("audioUrl")
-                if (audioPath.isBlank()) return ""
-                val mime = obj.optString("mime", if (audioPath.endsWith(".mp3")) "audio/mpeg" else "audio/wav")
-
-                val audioUrl = if (audioPath.startsWith("http")) URL(audioPath) else URL("$base$audioPath")
-                val aConn = (audioUrl.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 3000
-                    readTimeout = 25000
-                }
-                val bytes = aConn.inputStream.use { inp ->
-                    val bos = ByteArrayOutputStream()
-                    inp.copyTo(bos)
-                    bos.toByteArray()
-                }
-                aConn.disconnect()
-                if (bytes.size < 100) "" else org.json.JSONObject()
-                    .put("b64", Base64.getEncoder().encodeToString(bytes))
-                    .put("mime", mime)
-                    .toString()
-            } catch (_: Exception) {
-                ""
+        fun startCloudPocketSession(text: String, voice: String, emotion: String): String {
+            val chunks = splitPocketChunks(text)
+            if (chunks.isEmpty()) {
+                return org.json.JSONObject().put("ok", false).put("error", "Metin boş").toString()
             }
+            val sid = ttsSessionSeq.incrementAndGet()
+            val v = voice.ifBlank { "female_3" }
+            val em = emotion.ifBlank { "sakin" }
+            val total = chunks.size
+
+            ttsExecutor.execute {
+                for (idx in chunks.indices) {
+                    if (ttsSessionSeq.get() != sid) break
+                    try {
+                        val url = callPocketSpaceChunk(chunks[idx], v, em)
+                        if (ttsSessionSeq.get() != sid) break
+                        val qUrl = org.json.JSONObject.quote(url)
+                        runOnUiThread {
+                            webView.evaluateJavascript(
+                                "window.__kupurOnCloudTtsChunk && window.__kupurOnCloudTtsChunk($sid, $idx, $qUrl, $total, '');",
+                                null
+                            )
+                        }
+                    } catch (e: Exception) {
+                        if (ttsSessionSeq.get() != sid) break
+                        val qErr = org.json.JSONObject.quote(e.message ?: "Hata")
+                        runOnUiThread {
+                            webView.evaluateJavascript(
+                                "window.__kupurOnCloudTtsChunk && window.__kupurOnCloudTtsChunk($sid, $idx, '', $total, $qErr);",
+                                null
+                            )
+                        }
+                        if (idx == 0) break
+                    }
+                }
+            }
+
+            return org.json.JSONObject()
+                .put("ok", true)
+                .put("sessionId", sid)
+                .put("totalChunks", total)
+                .toString()
+        }
+
+        @JavascriptInterface
+        fun cancelCloudPocketSession() {
+            ttsSessionSeq.incrementAndGet()
         }
 
         @JavascriptInterface
