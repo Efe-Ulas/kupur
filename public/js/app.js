@@ -45,6 +45,7 @@ const CATEGORY_SPILLOVER = {
   children: ['children', 'youth', 'editorial'],
   justice: ['justice', 'politics', 'labor', 'editorial'],
   editorial: ['editorial', 'youth', 'politics'],
+  ecology: ['ecology', 'politics', 'labor', 'editorial'],
 };
 
 function stableHashInt(str = '') {
@@ -59,11 +60,12 @@ function stableHashInt(str = '') {
 function detectPhotoCategory(item) {
   const hay = `${item.title || ''} ${item.summary || ''}`.toLocaleLowerCase('tr-TR');
   if (/(çocuk|kreş|oyun|atölye|çember|rasimpaşa|ilkokul|çocuk işçili)/.test(hay)) return 'children';
+  if (/(iklim|ekoloji|orman|maden|doğa|kaz dağ|akbelen|çevre|su hakkı|hes|nükleer)/.test(hay)) return 'ecology';
   if (/(işçi|emek|grev|sendika|liman|fabrika|asgari ücret|direnen|kıdem|taşeron)/.test(hay)) return 'labor';
-  if (/(cezaevi|tutuklu|gözaltı|mahkeme|dava|hukuk|adalet|yargı|anayasa|hak ihlali)/.test(hay)) return 'justice';
+  if (/(cezaevi|tutuklu|gözaltı|mahkeme|dava|hukuk|adalet|yargı|anayasa|hak ihlali|cumartesi anneleri)/.test(hay)) return 'justice';
   if (/(kadın|feminist|mor dayanışma|kampüs cadıları|8 mart|şiddet|sanatçı|cinsiyet|patriyarka)/.test(hay)) return 'women';
-  if (/(üniversite|öğrenci|gençlik|kampüs|kyk|lise|akademi|yurt|burs)/.test(hay)) return 'youth';
-  if (/(kitap|dergi|yazı|teori|analiz|panel|söyleşi|dosya|manifesto|almanak|çeviri)/.test(hay)) return 'editorial';
+  if (/(üniversite|öğrenci|gençlik|kampüs|kyk|lise|akademi|yurt|burs|boğaziçi|odtü)/.test(hay)) return 'youth';
+  if (/(kitap|dergi|yazı|teori|analiz|panel|söyleşi|dosya|manifesto|almanak|çeviri|sscb|marksiz|sosyaliz)/.test(hay)) return 'editorial';
   if (item.sourceId === 'her-yer-cocuk') return 'children';
   if (item.sourceId === 'mor-dayanisma' || item.sourceId === 'kampus-cadilari') return 'women';
   if (item.sourceId === 'ozgurlukcu-genclik') return 'youth';

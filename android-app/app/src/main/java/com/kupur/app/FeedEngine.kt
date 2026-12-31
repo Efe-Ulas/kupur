@@ -27,8 +27,9 @@ import java.util.concurrent.Future
 class FeedEngine(private val context: Context) {
 
     companion object {
-        private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 KupurApp/1.2"
+        private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 KupurApp/1.6"
         private const val CACHE_FILE = "feeds_cache.json"
+        private const val IMAGE_CACHE_FILE = "images_cache.json"
         private const val CACHE_TTL_MS = 10 * 60 * 1000L
         private const val MAX_ITEMS_PER_SOURCE = 20
         private val RFC822_FORMATS = listOf(
@@ -66,8 +67,8 @@ class FeedEngine(private val context: Context) {
     /** Fetches live feeds on a background thread and updates local cache atomically. */
     fun refreshFromInternetAndCache(): Boolean {
         return try {
-            val prevMap = loadPreviousTranslationsMap()
-            val fresh = fetchAllFromInternet(prevMap)
+            val (prevTr, prevImgs) = loadPreviousCacheMaps()
+            val fresh = fetchAllFromInternet(prevTr, prevImgs)
             val cache = File(context.filesDir, CACHE_FILE)
             val tmp = File(context.filesDir, "$CACHE_FILE.tmp")
             tmp.writeText(fresh, Charsets.UTF_8)
@@ -92,26 +93,126 @@ class FeedEngine(private val context: Context) {
         return context.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
 
-    private fun loadPreviousTranslationsMap(): Map<String, Pair<String, String>> {
-        val map = HashMap<String, Pair<String, String>>()
-        try {
-            val raw = getCachedFeedsOnly()
-            val items = JSONObject(raw).optJSONArray("items") ?: return map
-            for (i in 0 until items.length()) {
-                val it = items.optJSONObject(i) ?: continue
-                val id = it.optString("id")
-                val tTr = it.optString("titleTr")
-                val sTr = it.optString("summaryTr")
-                if (id.isNotEmpty() && (tTr.isNotEmpty() || sTr.isNotEmpty())) {
-                    map[id] = cleanTranslationText(tTr) to cleanTranslationText(sTr)
+    private fun loadImageDiskCache(): MutableMap<String, String> {
+        val map = HashMap<String, String>()
+        val f = File(context.filesDir, IMAGE_CACHE_FILE)
+        if (f.exists() && f.length() > 2) {
+            try {
+                val obj = JSONObject(f.readText(Charsets.UTF_8))
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    map[k] = obj.optString(k)
                 }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
         }
         return map
     }
 
-    private fun fetchAllFromInternet(prevTranslations: Map<String, Pair<String, String>>): String {
+    private fun saveImageDiskCache(map: Map<String, String>) {
+        try {
+            val entries = if (map.size > 2500) map.entries.toList().takeLast(2500) else map.entries.toList()
+            val obj = JSONObject()
+            for ((k, v) in entries) obj.put(k, v)
+            val f = File(context.filesDir, IMAGE_CACHE_FILE)
+            val tmp = File(context.filesDir, "$IMAGE_CACHE_FILE.tmp")
+            tmp.writeText(obj.toString(), Charsets.UTF_8)
+            tmp.renameTo(f)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadPreviousCacheMaps(): Pair<Map<String, Pair<String, String>>, MutableMap<String, String>> {
+        val trMap = HashMap<String, Pair<String, String>>()
+        val imgMap = loadImageDiskCache()
+        // Seed from both bundled feeds.json and local cache so real og:image URLs (e.g. El Yazmaları) are never lost
+        val sources = listOfNotNull(
+            try { readAssetText("www/data/feeds.json") } catch (_: Exception) { null },
+            try {
+                val f = File(context.filesDir, CACHE_FILE)
+                if (f.exists() && f.length() > 200) f.readText(Charsets.UTF_8) else null
+            } catch (_: Exception) { null }
+        )
+        for (raw in sources) {
+            try {
+                val items = JSONObject(raw).optJSONArray("items") ?: continue
+                for (i in 0 until items.length()) {
+                    val it = items.optJSONObject(i) ?: continue
+                    val id = it.optString("id")
+                    val link = it.optString("link")
+                    val img = it.optString("image")
+                    val tTr = it.optString("titleTr")
+                    val sTr = it.optString("summaryTr")
+                    if (id.isNotEmpty() && (tTr.isNotEmpty() || sTr.isNotEmpty())) {
+                        trMap[id] = cleanTranslationText(tTr) to cleanTranslationText(sTr)
+                    }
+                    if (link.startsWith("http") && img.startsWith("http") && !imgMap.containsKey(link)) {
+                        imgMap[link] = img
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return trMap to imgMap
+    }
+
+    private fun httpGetHeadChunk(urlStr: String, timeoutMs: Int, maxBytes: Int = 56 * 1024): String {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = timeoutMs.coerceAtMost(4500)
+            readTimeout = timeoutMs
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", UA)
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+            setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9,en;q=0.7")
+        }
+        return try {
+            conn.inputStream.use { inp ->
+                val buf = ByteArray(maxBytes)
+                var total = 0
+                while (total < maxBytes) {
+                    val n = inp.read(buf, total, maxBytes - total)
+                    if (n <= 0) break
+                    total += n
+                }
+                String(buf, 0, total, Charsets.UTF_8)
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun probeOgImage(articleUrl: String): String {
+        return try {
+            val head = httpGetHeadChunk(articleUrl, 5500)
+            val patterns = listOf(
+                Regex("<meta[^>]+(?:property|name)=[\"'](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)[\"'][^>]+content=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE),
+                Regex("<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+(?:property|name)=[\"'](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)[\"']", RegexOption.IGNORE_CASE),
+                Regex("<link[^>]+rel=[\"']image_src[\"'][^>]+href=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+            )
+            for (pat in patterns) {
+                val m = pat.find(head) ?: continue
+                var u = decodeHtmlEntities(m.groupValues[1].trim())
+                if (u.startsWith("//")) u = "https:$u"
+                else if (u.startsWith("/")) {
+                    val parsed = URL(articleUrl)
+                    u = "${parsed.protocol}://${parsed.host}$u"
+                }
+                val low = u.lowercase(Locale.US)
+                if (u.startsWith("http") && !low.contains("avatar") && !low.contains("favicon") && !low.contains("emoji") && !low.contains(".svg")) {
+                    return upgradeImageUrl(u)
+                }
+            }
+            ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun fetchAllFromInternet(
+        prevTranslations: Map<String, Pair<String, String>>,
+        imgCache: MutableMap<String, String>
+    ): String {
         val config = JSONObject(readAssetText("www/sources.json"))
         val sources = config.getJSONArray("sources")
         val pool = Executors.newFixedThreadPool(16)
@@ -144,6 +245,43 @@ class FeedEngine(private val context: Context) {
         }
 
         allItems.sortByDescending { it.optDouble("timestamp", 0.0) }
+
+        // Enrich missing real article photos (og:image) with persistent cache — prioritizing TÖP & Alanlar (El Yazmaları, Mor Dayanışma, etc.)
+        val needOgImage = mutableListOf<JSONObject>()
+        for (it in allItems) {
+            if (it.optString("image").isNotBlank()) continue
+            val link = it.optString("link")
+            if (!link.startsWith("http") || link.contains("news.google.com") || link.contains("resmigazete.gov.tr")) continue
+            val cachedImg = imgCache[link]
+            if (cachedImg != null) {
+                if (cachedImg.startsWith("http")) it.put("image", cachedImg)
+            } else {
+                needOgImage.add(it)
+            }
+        }
+        needOgImage.sortBy { if (it.optString("tab") == "top") 0 else 1 }
+        val toProbe = needOgImage.take(90)
+        if (toProbe.isNotEmpty()) {
+            val imgFutures = toProbe.map { item ->
+                pool.submit {
+                    val link = item.optString("link")
+                    val found = probeOgImage(link)
+                    synchronized(imgCache) {
+                        imgCache[link] = found
+                    }
+                    if (found.isNotBlank()) {
+                        item.put("image", found)
+                    }
+                }
+            }
+            for (f in imgFutures) {
+                try {
+                    f.get()
+                } catch (_: Exception) {
+                }
+            }
+            saveImageDiskCache(imgCache)
+        }
 
         // Preserve cached Turkish translations & translate top new foreign items in parallel
         val needTranslation = mutableListOf<JSONObject>()
