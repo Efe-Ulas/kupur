@@ -54,7 +54,7 @@
 
 ### Web (GitHub Pages)
 - Tarayıcıdan anında erişim için: **[https://efe-ulas.github.io/kupur/](https://efe-ulas.github.io/kupur/)**
-- **Sıfır Cron / İstemci Taraflı Yenileme:** GitHub Actions zamanlayıcısı kaldırıldı (yalnızca kod güncellendiğinde veya manuel tetiklendiğinde çalışır). Web sürümü, CORS izni veren kaynakları doğrudan kullanıcının tarayıcısında (`DOMParser` + `localStorage` önbelleği ile) yeniler; CORS engeli koyan tüm 71 kaynağın da tarayıcıdan 0 maliyetle canlı çekilmesi için depoda hazır 30 satırlık ücretsiz Cloudflare Worker şablonu (`cloudflare-worker/rss-proxy.js`) bulunur.
+- **Sıfır Cron / İstemci Taraflı Canlı Yenileme:** GitHub Actions zamanlayıcısı tamamen kaldırıldı (yalnızca kod güncellendiğinde çalışır). Web sürümü, aktif **Cloudflare Worker kenar proxy'si** (`cloudflare-worker/rss-proxy.js`, 5 dk kenar önbellekli) üzerinden **tüm 87 kaynağı ve Resmî Gazete'yi doğrudan kullanıcının tarayıcısında** (`DOMParser` + `localStorage`) canlı yeniler.
 - **Not:** `KUPUR.exe` (Windows) ve `KUPUR.apk` (Android) yerel uygulamaları CORS kısıtına takılmadığı için en başından beri tüm 87 kaynağı GitHub Actions'a ihtiyaç duymadan doğrudan cihaz üzerinde canlı çeker.
 
 ---

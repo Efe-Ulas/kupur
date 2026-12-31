@@ -9,9 +9,8 @@
  */
 
 const APP_VERSION = '1.8.0';
-// Opsiyonel: Kendi ücretsiz Cloudflare Worker proxy adresiniz (cloudflare-worker/rss-proxy.js)
-// Tanımlanırsa GitHub Pages Web sürümü tüm 87 kaynağı Actions cron olmadan canlı çeker.
-const WEB_RSS_PROXY = '';
+// Canlı Cloudflare Worker RSS Edge Proxy (0 GitHub Actions cron maliyeti, tüm 87 kaynak tarayıcıdan canlı)
+const WEB_RSS_PROXY = 'https://kupur-rss-proxy.efecanaz36.workers.dev';
 
 const STORAGE = {
   theme: 'kupur.theme',
@@ -361,7 +360,7 @@ function getDisplaySummary(item) {
 }
 
 function canLiveTranslate() {
-  return state.mode === 'local' || state.mode === 'android';
+  return state.mode === 'local' || state.mode === 'android' || state.mode === 'static';
 }
 
 async function translateLiveOnDemand(texts, sourceLang = 'auto') {
@@ -374,20 +373,40 @@ async function translateLiveOnDemand(texts, sourceLang = 'auto') {
       return null;
     }
   }
-  if (state.mode !== 'local') return null;
+  if (state.mode === 'local') {
+    try {
+      const res = await fetch('./api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texts, sourceLang }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data.ok && Array.isArray(data.translations)) return data.translations;
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  // Static Web browser-side translation directly from user's browser
   try {
-    const res = await fetch('./api/translate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texts, sourceLang }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data.ok && Array.isArray(data.translations)) return data.translations;
+    const out = await Promise.all(
+      texts.map(async (txt) => {
+        const clean = decodeHtmlEntities(txt || '').trim().slice(0, 1600);
+        if (!clean) return '';
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sourceLang || 'auto')}&tl=tr&dt=t&q=${encodeURIComponent(clean)}`;
+        const r = await fetch(url);
+        if (!r.ok) return clean;
+        const arr = await r.json();
+        return Array.isArray(arr?.[0])
+          ? arr[0].map((seg) => (Array.isArray(seg) ? seg[0] || '' : '')).join('').trim()
+          : clean;
+      })
+    );
+    return out;
   } catch {
     return null;
   }
-  return null;
 }
 
 async function toggleCardTranslation(item) {
@@ -1694,20 +1713,63 @@ function parseRssXmlInBrowser(xmlText, src) {
   return out;
 }
 
+function parseResmiGazeteInBrowser(htmlText, src) {
+  const out = [];
+  const seen = new Set();
+  const nowIso = new Date().toISOString();
+  const baseTs = Date.now() / 1000;
+  const rx = /<a[^>]+href=["']([^"']*eskiler\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  let idx = 0;
+  while ((m = rx.exec(htmlText)) !== null && out.length < 20) {
+    let href = decodeHtmlEntities(m[1].trim());
+    if (href.startsWith('/')) href = 'https://www.resmigazete.gov.tr' + href;
+    else if (!href.startsWith('http')) href = 'https://www.resmigazete.gov.tr/' + href.replace(/^\/+/, '');
+    if (seen.has(href)) continue;
+    const title = stripHtmlClient(m[2]).replace(/^[–—\-\s]+/, '').trim();
+    if (title.length < 12 || /^pdf görüntüle/i.test(title)) continue;
+    seen.add(href);
+    out.push({
+      id: `web-${stableHashInt(`${src.id}:${href}`).toString(36)}`,
+      title,
+      link: href,
+      summary: 'T.C. Resmî Gazete günlük sayı içeriği — kararın tam metnini görmek için açabilirsiniz.',
+      content: '',
+      image: '',
+      publishedAt: nowIso,
+      timestamp: baseTs - idx,
+      author: 'T.C. Resmî Gazete',
+      categories: ['Mevzuat'],
+      sourceId: src.id,
+      sourceName: src.shortName || src.name,
+      sourceFullName: src.name,
+      sourceTag: src.tag || 'Mevzuat & Karar',
+      tab: src.tab,
+      lang: 'tr',
+    });
+    idx++;
+  }
+  return out;
+}
+
 async function fetchOneFeedInBrowser(src) {
   const targetUrl = src.url;
-  if (!targetUrl || targetUrl.includes('resmigazete.gov.tr')) return [];
+  if (!targetUrl) return [];
+  if (targetUrl.includes('resmigazete.gov.tr') && !WEB_RSS_PROXY) return [];
   const fetchUrl = WEB_RSS_PROXY
     ? `${WEB_RSS_PROXY.replace(/\/$/, '')}/?url=${encodeURIComponent(targetUrl)}`
     : targetUrl;
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 7000);
+  const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
     const res = await fetch(fetchUrl, { signal: ctrl.signal, cache: 'no-store' });
     if (!res.ok) return [];
-    const xml = await res.text();
-    return parseRssXmlInBrowser(xml, src);
+    const body = await res.text();
+    if (targetUrl.includes('resmigazete.gov.tr') && /<html/i.test(body.slice(0, 1000))) {
+      return parseResmiGazeteInBrowser(body, src);
+    }
+    return parseRssXmlInBrowser(body, src);
   } catch {
     return [];
   } finally {
@@ -1719,14 +1781,12 @@ async function refreshFeedsInBrowser({ silent = false, prevIds = null } = {}) {
   const refreshBtn = $('btn-refresh');
   if (!silent) refreshBtn?.classList.add('spinning');
 
-  // If user deployed a Cloudflare Worker proxy (WEB_RSS_PROXY), fetch ALL enabled sources;
-  // otherwise fetch CORS-open sources directly from the browser without any external server/Actions cost.
   const activeSources = state.sources.filter(
     (s) => !state.disabledSources.has(s.id) && (WEB_RSS_PROXY || DIRECT_CORS_SOURCE_IDS.has(s.id))
   );
 
   const collected = [];
-  const batchSize = 8;
+  const batchSize = 12;
   for (let i = 0; i < activeSources.length; i += batchSize) {
     const batch = activeSources.slice(i, i + batchSize);
     const results = await Promise.all(batch.map((s) => fetchOneFeedInBrowser(s)));
@@ -1740,12 +1800,16 @@ async function refreshFeedsInBrowser({ silent = false, prevIds = null } = {}) {
     return;
   }
 
+  // Merge by link while preserving previously enriched og:image & Turkish translations
   const byLink = new Map(state.items.map((it) => [it.link, it]));
   let newlyAdded = 0;
   for (const it of collected) {
-    if (!byLink.has(it.link)) {
+    const existing = byLink.get(it.link);
+    if (!existing) {
       byLink.set(it.link, it);
       newlyAdded++;
+    } else if (!existing.image && it.image) {
+      existing.image = it.image;
     }
   }
 
@@ -1755,11 +1819,11 @@ async function refreshFeedsInBrowser({ silent = false, prevIds = null } = {}) {
   state.generatedAt = nowIso;
   state.lastFetchAtMs = Date.now();
 
-  // Persist browser-fetched live items (capped to 250 latest so localStorage stays light)
+  // Persist browser-fetched live items (capped to 400 latest so localStorage stays light)
   saveJsonStorage(STORAGE.webLiveCache, {
     fetchedAt: Date.now(),
     generatedAt: nowIso,
-    items: collected.slice(0, 250),
+    items: collected.slice(0, 400),
   });
 
   renderAll();
