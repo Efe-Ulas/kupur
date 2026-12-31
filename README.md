@@ -1,25 +1,96 @@
-# KÜPÜR — Bağımsız Medya Masası (Windows & Android)
+<p align="center">
+  <img src="public/icons/icon.svg" alt="KÜPÜR" width="64" height="64" />
+</p>
 
-**KÜPÜR**, 87 doğrulanmış kaynaktan **Sol / Sosyalist**, **Türkiye**, **Yerel Basın**, **Dünya** ve **TÖP & Alanlar** haber akışlarını tek uygulamada bir araya getiren, yüksek çözünürlüklü fotoğraflı, Türkçe çevirili, konu bildirimli ve hızlı parçalı TR/EN tam metin seslendirme destekli medya takip programıdır.
+<h1 align="center">KÜPÜR — Bağımsız Medya Masası</h1>
 
-## Öne Çıkan Özellikler (v1.4.0)
+<p align="center">
+  Sol/sosyalist mecra, Türkiye, muhalif yerel basın, dünya basını ve TÖP &amp; Alanlar akışını tek uygulamada bir araya getiren Windows, Android ve Web medya takip programı.
+</p>
 
-- **5 Sekme · 87 Canlı Kaynak:**
-  - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV, Yeni Yaşam
-  - **Türkiye (14):** T24, Diken, Medyascope, Cumhuriyet, Sözcü, NTV, Halk TV, Kısa Dalga, KRT TV, Koza TV, TELE1, Gazete Oksijen, Anadolu Ajansı (AA), Resmî Gazete (doğrudan günlük fihrist)
-  - **Yerel Basın (25 · 16 il):** İstanbul, Kocaeli, İzmir, Bursa, Mersin, Adana, Hatay, Ankara, Diyarbakır, Eskişehir, Antalya, Muğla, Çanakkale, Gaziantep, Trabzon ve Dersim'den muhalif ve bağımsız yerel basın
-  - **Dünya (15):** BBC Türkçe, DW Türkçe, Euronews Türkçe + The Guardian, BBC World, Al Jazeera, France 24, Jacobin, Democracy Now!, Novara Media, Tribune, Monthly Review, The New York Times, Financial Times, The Economist (Orijinal / Türkçe Çeviri anahtarlı)
-  - **TÖP & Alanlar (8):** Toplumsal Özgürlük Partisi, El Yazmaları, Mor Dayanışma, Özgürlükçü Gençlik, Kampüs Cadıları, Her Yer Çocuk, Ekmek ve Onur, Yol Erenleri
-- **Hızlı Parçalı TR & EN Tam Metin Seslendirme:** Okuma penceresinde **Tam Metni Dinle** ve **Kısa Dinle** seçenekleri, yabancı haberlerde aktif dile göre İngilizce veya Türkçe seslendirme ve anında durdurma.
-- **Konu Bildirimleri (27 Konu + Özel Kelimeler):** Dünya, Orta Doğu, ABD, AB, NATO, İşçi Sınıfı Direnişleri, Ekoloji, Hak Mücadeleleri vb. 5 grup altında 27 hazır konu ve özel anahtar kelime desteği; tümünü seçme, tekil seçim veya tamamen kapatma.
-- **Anında Açılış & Arka Plan Yenileme:** Hem Windows hem Android'de önbellekten anında açılır ve güncel haberleri arka planda sessizce çeker.
+<p align="center">
+  <a href="https://efe-ulas.github.io/kupur/"><img src="https://img.shields.io/badge/GitHub%20Pages-Canl%C4%B1%20Web-B92820?logo=githubpages&logoColor=white" alt="GitHub Pages" /></a>
+  <a href="https://github.com/Efe-Ulas/kupur/releases/latest"><img src="https://img.shields.io/github/v/release/Efe-Ulas/kupur?label=S%C3%BCr%C3%BCm&color=151412" alt="Son Sürüm" /></a>
+  <a href="https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk"><img src="https://img.shields.io/badge/Android-KUPUR.apk%20%C4%B0ndir-256B41?logo=android&logoColor=white" alt="Android APK İndir" /></a>
+  <a href="https://github.com/Efe-Ulas/kupur/actions/workflows/update-feeds.yml"><img src="https://github.com/Efe-Ulas/kupur/actions/workflows/update-feeds.yml/badge.svg" alt="Haber Akışı ve Pages Durumu" /></a>
+  <a href="https://github.com/Efe-Ulas/kupur/actions/workflows/build-apk.yml"><img src="https://github.com/Efe-Ulas/kupur/actions/workflows/build-apk.yml/badge.svg" alt="Android APK Derleme Durumu" /></a>
+  <a href="https://www.elyazmalari.com"><img src="https://img.shields.io/badge/Geli%C5%9Ftirici-El%20Yazmalar%C4%B1-A31D3B" alt="Geliştirici: El Yazmaları" /></a>
+</p>
 
-## Windows Programı (`KUPUR.exe`)
+---
 
+## Öne Çıkan Özellikler (`v1.8.0`)
+
+- **5 Sekme · 87 Doğrulanmış Canlı Kaynak**
+  - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV (+ YouTube), Yeni Yaşam
+  - **Türkiye (14):** T24, Diken, Medyascope, Cumhuriyet, Sözcü, NTV, Halk TV, Kısa Dalga, KRT TV, Koza TV (YouTube), TELE1, Gazete Oksijen, Anadolu Ajansı (AA), **Resmî Gazete** (doğrudan günlük mevzuat ve karar fihristi)
+  - **Yerel Basın (25 · 16 il):** İstanbul *(İstanbul Gerçeği, Gazete Kadıköy, Kent Yaşam)*, Kocaeli *(Bağımsız Kocaeli, Ses Kocaeli, Kocaeli Koz)*, İzmir *(İz Gazete, Ege'de Sonsöz, Dokuz Eylül)*, Bursa *(Bursa Muhalif)*, Mersin *(İmece Gazetesi, Mersin Times)*, Adana *(Küçük Saat, 5 Ocak Gazetesi)*, Hatay *(Antakya Gazetesi, Asi Gazetesi)*, Ankara *(Anayurt)*, Diyarbakır *(Tigris Haber)*, Eskişehir *(2 Eylül)*, Antalya *(Antalya Körfez)*, Muğla *(Muğla Gazetesi)*, Çanakkale *(Çanakkale Kalem)*, Gaziantep *(Telgraf)*, Trabzon *(Kuzey Ekspres)*, Dersim *(Dersim Gazetesi)*
+  - **Dünya (15):** BBC Türkçe, DW Türkçe, Euronews Türkçe + The Guardian, BBC World, Al Jazeera, France 24, Jacobin, Democracy Now!, Novara Media, Tribune, Monthly Review, The New York Times, Financial Times, The Economist *(Orijinal / Türkçe Çeviri anahtarıyla)*
+  - **TÖP & Alanlar (8):** Toplumsal Özgürlük Partisi, El Yazmaları, Mor Dayanışma, Özgürlükçü Gençlik, Kampüs Cadıları, Her Yer Çocuk (+ YouTube), Ekmek ve Onur, Yol Erenleri
+- **Ağdan Bağımsız Hızlı Parçalı TR & EN Tam Metin Seslendirme:**
+  - Hem Windows'ta hem Android'de (mobil veri veya herhangi bir Wi-Fi üzerinde) **Pocket TTS `female_3`** sesiyle ilk cümleden itibaren hızlı parçalı ses akışı.
+  - Yabancı haberlerde aktif dile göre **İngilizce** veya **Türkçe** seslendirme, **Tam Metni Dinle / Kısa Dinle**, tekli ve çoklu **Sesli Özet Masası**, oynatma hızı ve anında durdurma.
+- **Uygulama Kapalıyken de Çalışan Konu Bildirimleri:**
+  - **5 grup altında 27 hazır konu** *(Dünya, Orta Doğu, ABD, AB, NATO, İşçi Sınıfı Direnişleri, Ekonomi, Hukuk & Cezaevleri, Kadın & Feminist Mücadele, LGBTİ+, Gençlik, Çocuk Hakları, Ekoloji, TÖP & Alanlar vb.)* + **özel anahtar kelimeler**.
+  - İster tümünü seçin, ister tek bir konu seçin, ister tek tıkla kapatın. Android'de `JobScheduler` servisiyle, Windows'ta hafif arka plan ajanıyla (`kupur_bg_agent.py`) uygulama kapalıyken bile yerel sistem bildirimi gelir.
+- **Otomatik GitHub Sürüm Denetimi & Güncelleme:**
+  - Yeni sürüm yayınlandığında hem PC hem Android'de bildirim ve uygulama içi **Güncelle** çubuğu çıkar; Android'de doğrudan yeni `KUPUR.apk` indirilir, Windows'ta tek tıkla uygulama güncellenir.
+- **Gerçek Site Görselleri & Temiz Bağlamsal Fotoğraf Havuzu:**
+  - Hem Windows hem Android'de kalıcı önbellekli `og:image` çekiciyle El Yazmaları, Mor Dayanışma, Özgürlükçü Gençlik, Yol Erenleri ve tüm diğer sitelerin gerçek kapak fotoğrafları gösterilir; görselsiz basın yansımaları için 8 kategoride 76 farklı yüksek çözünürlüklü telifsiz fotoğraf atanır.
+- **Anında Açılış & Editoryal Tasarım:**
+  - Kağıt (aydınlık) ve Gece Baskısı (karanlık) temaları, gazete ön sayfa / liste görünümü, küpür kaydetme, tam metin okuma modu ve önbellekten anında açılış.
+
+---
+
+## Kurulum ve Kullanım
+
+### Android (`KUPUR.apk`)
+- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v1.8.0)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
+- Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
+
+### Windows (`KUPUR.exe`)
 - Klasördeki **`KUPUR.exe`** dosyasına çift tıklamanız yeterlidir.
-- Tarayıcı açmadan kendi masaüstü penceresinde (WebView2) çalışır; yerel Windows masaüstü bildirimleri, canlı haber akışı, çeviri ve sesli okuma sunar.
+- Tarayıcı açmadan kendi masaüstü penceresinde (WebView2) çalışır; pencere kapatıldığında arka plan bildirim ajanı (`kupur_bg_agent.py`) hafif biçimde çalışmaya devam eder.
 
-## Android Uygulaması (`KUPUR.apk`)
+### Web (GitHub Pages)
+- Tarayıcıdan anında erişim için: **[https://efe-ulas.github.io/kupur/](https://efe-ulas.github.io/kupur/)** *(GitHub Actions tarafından her 30 dakikada bir otomatik güncellenir).*
 
-- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan [Releases](https://github.com/Efe-Ulas/kupur/releases) sayfasından indirip kurabilirsiniz.
-- Bilgisayara veya sunucuya ihtiyaç duymadan internet üzerinden doğrudan 87 kaynaktan canlı haber, tam metin okuma, Türkçe çeviri ve konu bildirimleriyle çalışır.
+---
+
+## Sürüm Geçmişi
+
+### `v1.8.0` — Arka Plan Bildirimleri, Otomatik Güncelleme & Hakkında
+- **Android Arka Plan Servisi:** `KupurSyncJobService` (`JobScheduler`) ve `BootReceiver` ile uygulama kapalıyken ve yeniden başlatma sonrası ~15 dakikada bir otomatik akış yenileme, konu bildirimi ve sürüm kontrolü.
+- **Windows Arka Plan Ajanı:** `kupur_bg_agent.py` ile pencere kapalıyken de haber güncelleme, yerel Windows 10/11 bildirimleri ve Ayarlar'dan açılıp kapatılabilen başlangıç entegrasyonu.
+- **GitHub Otomatik Sürüm Denetimi:** Hem Windows hem Android'de yeni sürüm algılandığında sistem bildirimi, uygulama içi güncelleme çubuğu, Android için doğrudan APK indirme ve Windows için tek tıkla güncelleme (`/api/update/apply`).
+- **Hakkında & Geliştirici Künyesi:** Uygulama sürümü, platform bilgisi, manuel **Güncellemeleri Denetle** düğmesi ve resmi logosuyla **El Yazmaları** künyesi.
+
+### `v1.6.0` — Gerçek Site Görselleri & Bağlamsal Fotoğraf Havuzu
+- Android `FeedEngine.kt` içine kalıcı önbellekli paralel `og:image` çekicisi eklendi (El Yazmaları, Mor Dayanışma, Özgürlükçü Gençlik, Yol Erenleri vb. tüm sitelerin gerçek kapak görselleri).
+- Görselsiz haberler için 8 kategoride 76 farklı yüksek çözünürlüklü telifsiz fotoğraf havuzu baştan derlendi.
+
+### `v1.5.0` — Ağdan Bağımsız Pocket TTS `female_3` & Mobil Düzeltmeler
+- Android'de bilgisayarla aynı Wi-Fi'de olma şartı kaldırılarak her ağdan doğrudan çalışan parçalı Pocket TTS `female_3` akışına geçildi.
+- Yenileme düğmesi durum satırındaki **Güncelleme** bilgisinin yanına taşındı; mobildeki yatay taşma giderildi.
+- GitHub Pages dağıtım iş akışı (`actions/upload-pages-artifact@v4` + ayrı `build` / `deploy` işleri) düzeltildi.
+
+### `v1.4.0` — Yerel Basın Sekmesi, Büyük Mecralar & Konu Bildirimleri
+- 16 ilden 25 muhalif yerel basın kaynağıyla yeni **Yerel Basın** sekmesi eklendi.
+- **Anadolu Ajansı (AA)**, doğrudan günlük fihristten çeken **Resmî Gazete**, **The New York Times**, **Financial Times** ve **The Economist** eklendi (toplam 87 canlı kaynak).
+- 5 grup · 27 konu + özel anahtar kelimelerle **Konu Bildirimleri** (Windows & Android) eklendi.
+
+### `v1.2.0 – v1.2.1` — Hızlı Parçalı TR/EN Tam Metin Seslendirme & Anında Açılış
+- Yabancı haberler için İngilizce seslendirme, parçalı akış hızlandırması ve **Tam Metni Dinle** özelliği eklendi.
+- Önbellekten anında açılış + arka plan yenileme, HTML karakter kodu (`&#x27;`, `&nbsp;` vb.) temizliği ve HTML5 tam metin çıkarıcı düzeltmesi yapıldı.
+
+### `v1.0.0 – v1.1.0` — İlk Sürüm & Mobil Düzen
+- Sol/Sosyalist, Türkiye, Dünya ve özel amblemli TÖP & Alanlar sekmeleri, yüksek kaliteli fotoğraf yükseltici, Türkçe çeviri, Sesli Özet Masası, yerel Windows (`KUPUR.exe`) ve Android (`KUPUR.apk`) sürümleri yayınlandı.
+
+---
+
+<p align="center">
+  <a href="https://www.elyazmalari.com">
+    <img src="public/icons/elyazmalari-amblem.png" alt="El Yazmaları" width="24" height="24" align="absmiddle" />
+  </a>
+  &nbsp;<strong>Geliştirici: <a href="https://www.elyazmalari.com">El Yazmaları</a></strong>
+</p>
