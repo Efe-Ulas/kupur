@@ -8,15 +8,20 @@ from __future__ import annotations
 
 import argparse
 import base64
+import io
 import json
 import mimetypes
 import os
 import re
+import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
+import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -50,6 +55,178 @@ PUBLIC_DIR = ROOT / "public"
 SOURCES_PATH = ROOT / "sources.json"
 CACHE_PATH = PUBLIC_DIR / "data" / "feeds.json"
 ALERTS_PREFS_PATH = ROOT / ".alert_prefs.json"
+APP_VERSION = "1.8.0"
+GITHUB_REPO = "Efe-Ulas/kupur"
+GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+GITHUB_MAIN_ZIP_URL = f"https://github.com/{GITHUB_REPO}/archive/refs/heads/main.zip"
+
+_UPDATE_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+def compare_semver(a: str, b: str) -> int:
+    def _parts(v: str) -> list[int]:
+        out: list[int] = []
+        for tok in str(v or "").strip().lstrip("vV").split("."):
+            m = re.match(r"(\d+)", tok)
+            out.append(int(m.group(1)) if m else 0)
+        return out or [0]
+
+    pa, pb = _parts(a), _parts(b)
+    n = max(len(pa), len(pb))
+    for i in range(n):
+        va = pa[i] if i < len(pa) else 0
+        vb = pb[i] if i < len(pb) else 0
+        if va != vb:
+            return 1 if va > vb else -1
+    return 0
+
+
+def check_github_update(force: bool = False) -> dict[str, Any]:
+    now = time.time()
+    if not force and _UPDATE_CACHE["data"] is not None and (now - float(_UPDATE_CACHE["ts"])) < 600:
+        return dict(_UPDATE_CACHE["data"])
+    base = {
+        "ok": False,
+        "currentVersion": APP_VERSION,
+        "hasUpdate": False,
+    }
+    try:
+        req = urllib.request.Request(
+            GITHUB_LATEST_RELEASE_API,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": f"KupurDesktop/{APP_VERSION}",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            rel = json.loads(resp.read().decode("utf-8"))
+        tag = str(rel.get("tag_name") or "").strip()
+        latest = tag.lstrip("vV")
+        html_url = str(rel.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases/latest")
+        apk_url = ""
+        for asset in rel.get("assets") or []:
+            if str(asset.get("name") or "").lower().endswith(".apk"):
+                apk_url = str(asset.get("browser_download_url") or "")
+                break
+        res = {
+            "ok": True,
+            "currentVersion": APP_VERSION,
+            "latestVersion": latest,
+            "tagName": tag,
+            "releaseTitle": str(rel.get("name") or f"KÜPÜR {tag}"),
+            "releaseUrl": html_url,
+            "apkUrl": apk_url or html_url,
+            "hasUpdate": bool(latest) and compare_semver(latest, APP_VERSION) > 0,
+        }
+        _UPDATE_CACHE["ts"] = now
+        _UPDATE_CACHE["data"] = res
+        return dict(res)
+    except Exception as exc:
+        base["error"] = str(exc)
+        return base
+
+
+def apply_windows_self_update() -> dict[str, Any]:
+    """Download latest main archive from GitHub and update app files safely without touching .venv or caches."""
+    req = urllib.request.Request(
+        GITHUB_MAIN_ZIP_URL,
+        headers={"User-Agent": f"KupurDesktop/{APP_VERSION}"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw_zip = resp.read()
+    updated = 0
+    allowed_prefixes = ("public/",)
+    allowed_root_files = {
+        "server.py",
+        "desktop_app.py",
+        "fetcher.py",
+        "tts_engine.py",
+        "ai_summary.py",
+        "build_static.py",
+        "kupur_bg_agent.py",
+        "sources.json",
+        "README.md",
+    }
+    with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
+        for member in zf.infolist():
+            if member.is_dir():
+                continue
+            parts = member.filename.split("/", 1)
+            if len(parts) != 2:
+                continue
+            rel = parts[1]
+            if rel in allowed_root_files or any(rel.startswith(p) for p in allowed_prefixes):
+                dest = (ROOT / rel).resolve()
+                try:
+                    dest.relative_to(ROOT.resolve())
+                except ValueError:
+                    continue
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(zf.read(member.filename))
+                updated += 1
+    return {"ok": updated > 0, "updatedFiles": updated}
+
+
+def get_windows_autostart() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_READ) as key:
+            val, _ = winreg.QueryValueEx(key, "KupurBackgroundAgent")
+            return bool(val)
+    except Exception:
+        return False
+
+
+def set_windows_autostart(enabled: bool) -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as key:
+            if enabled:
+                pythonw = ROOT / ".venv" / "Scripts" / "pythonw.exe"
+                py_exe = str(pythonw if pythonw.exists() else Path(sys.executable))
+                agent = str(ROOT / "kupur_bg_agent.py")
+                cmd = f'"{py_exe}" -X utf8 "{agent}"'
+                winreg.SetValueEx(key, "KupurBackgroundAgent", 0, winreg.REG_SZ, cmd)
+            else:
+                try:
+                    winreg.DeleteValue(key, "KupurBackgroundAgent")
+                except FileNotFoundError:
+                    pass
+        return enabled
+    except Exception:
+        return False
+
+
+def ensure_bg_agent_running() -> None:
+    """Spawn kupur_bg_agent.py silently in background (single-instance mutex prevents duplicates)."""
+    if os.name != "nt":
+        return
+    try:
+        pythonw = ROOT / ".venv" / "Scripts" / "pythonw.exe"
+        py_exe = str(pythonw if pythonw.exists() else Path(sys.executable))
+        agent = ROOT / "kupur_bg_agent.py"
+        if not agent.exists():
+            return
+        env = os.environ.copy()
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        subprocess.Popen(
+            [py_exe, "-X", "utf8", str(agent)],
+            cwd=str(ROOT),
+            env=env,
+            creationflags=0x08000000,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+    except Exception:
+        pass
 
 CACHE_TTL_SECONDS = 10 * 60  # 10 minutes
 
@@ -315,6 +492,7 @@ class BultenHandler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "mode": "local",
+                    "version": APP_VERSION,
                     "port": port,
                     "lanUrls": lan_urls,
                     "tts": get_tts_status(),
@@ -329,6 +507,15 @@ class BultenHandler(BaseHTTPRequestHandler):
 
         if path == "/api/ai/settings":
             self._send_json({"ok": True, "ai": get_public_ai_status()})
+            return
+
+        if path == "/api/update/check":
+            force = qs.get("force", ["0"])[0] in ("1", "true", "yes")
+            self._send_json(check_github_update(force=force))
+            return
+
+        if path == "/api/background/autostart":
+            self._send_json({"ok": True, "enabled": get_windows_autostart()})
             return
 
         if path.startswith("/api/tts/audio/"):
@@ -539,6 +726,26 @@ class BultenHandler(BaseHTTPRequestHandler):
                 if msg:
                     send_windows_toast(title, msg)
                 self._send_json({"ok": True})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            return
+
+        if path == "/api/update/apply":
+            try:
+                res = apply_windows_self_update()
+                self._send_json(res)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": f"Güncelleme indirilemedi: {exc}"}, status=HTTPStatus.BAD_GATEWAY)
+            return
+
+        if path == "/api/background/autostart":
+            try:
+                body = self._read_json_body()
+                enabled = bool(body.get("enabled", True))
+                actual = set_windows_autostart(enabled)
+                if actual:
+                    ensure_bg_agent_running()
+                self._send_json({"ok": True, "enabled": actual})
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
             return

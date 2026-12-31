@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" rel="stylesheet" /></noscript>
-  <link rel="stylesheet" href="./css/app.css?v=12" />
+  <link rel="stylesheet" href="./css/app.css?v=14" />
 </head>
 <body>
   <div class="paper-grain" aria-hidden="true"></div>
@@ -94,6 +94,20 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input type="search" id="search-input" placeholder="Başlık, Türkçe çeviri, özet veya kaynak adı ara..." autocomplete="off" />
           <button type="button" class="text-btn" id="btn-search-clear">Temizle</button>
+        </div>
+      </div>
+
+      <!-- New Version Available Update Banner -->
+      <div class="update-banner hidden" id="update-banner" role="status" aria-live="polite">
+        <div class="container update-banner-inner">
+          <div class="update-banner-text">
+            <span class="update-dot" aria-hidden="true"></span>
+            <span id="update-banner-msg">Yeni KÜPÜR sürümü hazır</span>
+          </div>
+          <div class="update-banner-actions">
+            <button type="button" class="update-cta-btn" id="btn-update-now">Güncelle</button>
+            <button type="button" class="update-dismiss-btn" id="btn-update-dismiss" aria-label="Kapat">×</button>
+          </div>
         </div>
       </div>
     </header>
@@ -176,6 +190,21 @@
       <div class="load-more-wrap hidden" id="load-more-wrap">
         <button type="button" class="outline-btn" id="btn-load-more">Daha fazla küpür göster</button>
       </div>
+
+      <!-- Editorial Colophon Footer -->
+      <footer class="colophon" aria-label="Künye">
+        <div class="colophon-left">
+          <span class="colophon-brand">KÜPÜR</span>
+          <span class="colophon-sep" aria-hidden="true">·</span>
+          <span class="mono" id="colophon-version">v1.8.0</span>
+          <span class="colophon-sep" aria-hidden="true">·</span>
+          <button type="button" class="text-btn colophon-about-btn" id="btn-open-about">Hakkında</button>
+        </div>
+        <a class="colophon-dev" href="https://www.elyazmalari.com" target="_blank" rel="noopener noreferrer">
+          <img src="./icons/elyazmalari-amblem.png" alt="El Yazmaları" class="colophon-dev-logo" />
+          <span>Geliştirici: <strong>El Yazmaları</strong></span>
+        </a>
+      </footer>
     </main>
 
     <!-- Persistent Audio Player Bar -->
@@ -350,8 +379,8 @@
       <div class="drawer-body">
         <!-- Auto-Refresh Schedule -->
         <div class="add-source-form">
-          <div class="form-title">Otomatik Güncelleme</div>
-          <div class="form-row form-row-2" style="margin-bottom:0; align-items:center;">
+          <div class="form-title">Otomatik ve Arka Plan Güncelleme</div>
+          <div class="form-row form-row-2" style="margin-bottom:8px; align-items:center;">
             <span class="form-hint">Haber akışını düzenli aralıklarla yenile</span>
             <select id="auto-refresh-select" aria-label="Otomatik güncelleme aralığı">
               <option value="5">Her 5 dakikada</option>
@@ -360,6 +389,13 @@
               <option value="30">Her 30 dakikada</option>
               <option value="0">Kapalı</option>
             </select>
+          </div>
+          <div class="bg-sync-row hidden" id="win-bg-agent-row">
+            <span class="form-hint">Pencere kapalıyken de arka planda güncelle ve bildirim gönder</span>
+            <label class="switch" aria-label="Arka plan bildirim ajanını aç veya kapat">
+              <input type="checkbox" id="win-bg-agent-toggle" />
+              <span class="switch-track"></span>
+            </label>
           </div>
         </div>
 
@@ -418,6 +454,43 @@
           <div class="lan-urls hidden" id="lan-urls"></div>
           <button type="button" class="outline-btn btn-sm hidden" id="btn-install-pwa">Cihaza Kur</button>
         </div>
+
+        <!-- Hakkında / Künye Bölümü -->
+        <section class="about-box" id="about-box" aria-label="Uygulama Hakkında">
+          <div class="about-head">
+            <span class="mono about-kicker">HAKKINDA</span>
+            <span class="mono about-version-pill" id="about-version">v1.8.0</span>
+          </div>
+          <div class="about-app-title">KÜPÜR — Bağımsız Medya Masası</div>
+          <div class="about-meta-grid">
+            <div class="about-meta-row">
+              <span class="about-meta-label">Platform</span>
+              <span class="about-meta-val" id="about-platform">Windows / Android</span>
+            </div>
+            <div class="about-meta-row">
+              <span class="about-meta-label">Kaynak</span>
+              <span class="about-meta-val" id="about-sources">87 canlı kaynak</span>
+            </div>
+            <div class="about-meta-row">
+              <span class="about-meta-label">Güncelleme</span>
+              <span class="about-meta-val" id="about-update-status">Güncel</span>
+            </div>
+          </div>
+          <div class="about-update-actions">
+            <button type="button" class="outline-btn btn-sm" id="btn-check-update">Güncellemeleri Denetle</button>
+            <button type="button" class="primary-btn btn-sm hidden" id="btn-about-apply-update">Yeni Sürümü Güncelle</button>
+          </div>
+          <div class="about-dev-section">
+            <div class="mono about-dev-label">GELİŞTİRİCİ</div>
+            <a class="about-dev-card" href="https://www.elyazmalari.com" target="_blank" rel="noopener noreferrer">
+              <img src="./icons/elyazmalari-amblem.png" alt="El Yazmaları Logosu" class="about-dev-logo" />
+              <div class="about-dev-text">
+                <div class="about-dev-name">El Yazmaları</div>
+                <div class="about-dev-url mono">elyazmalari.com ↗</div>
+              </div>
+            </a>
+          </div>
+        </section>
       </div>
     </aside>
   </div>
@@ -486,6 +559,6 @@
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=15"></script>
+  <script type="module" src="./js/app.js?v=17"></script>
 </body>
 </html>

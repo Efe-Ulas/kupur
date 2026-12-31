@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         feedEngine = FeedEngine(applicationContext)
         tts = TextToSpeech(this, this)
         createNotificationChannel()
+        KupurSyncJobService.schedulePeriodicSync(applicationContext)
         pendingArticleIdFromNotif = intent?.getStringExtra("article_id")
 
         rootLayout = FrameLayout(this).apply {
@@ -242,6 +243,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(channel)
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    KupurSyncJobService.NOTIF_CHANNEL_UPDATES,
+                    "Uygulama Güncellemeleri",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Yeni KÜPÜR sürümü yayınlandığında haber verir."
+                }
+            )
         }
     }
 
@@ -367,6 +377,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     inner class KupurJsBridge {
+        @JavascriptInterface
+        fun getAppVersion(): String {
+            return try {
+                val pInfo = packageManager.getPackageInfo(packageName, 0)
+                pInfo.versionName ?: "1.7.0"
+            } catch (_: Exception) {
+                "1.7.0"
+            }
+        }
+
         @JavascriptInterface
         fun getCachedFeedsJson(): String {
             return feedEngine.getCachedFeedsOnly()
@@ -545,7 +565,62 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     .edit()
                     .putString("prefs_json", prefsJson)
                     .apply()
+                KupurSyncJobService.schedulePeriodicSync(applicationContext)
             } catch (_: Exception) {
+            }
+        }
+
+        @JavascriptInterface
+        fun syncSeenAlertIdsJson(idsJson: String) {
+            try {
+                getSharedPreferences("kupur_alerts", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("seen_ids_json", idsJson)
+                    .apply()
+            } catch (_: Exception) {
+            }
+        }
+
+        @JavascriptInterface
+        fun checkAppUpdateAsync(isManual: Boolean) {
+            bgExecutor.execute {
+                val curVer = getAppVersion()
+                val res = KupurSyncJobService.checkLatestGithubRelease(curVer)
+                if (res.optBoolean("hasUpdate", false)) {
+                    val tag = res.optString("tagName")
+                    val prefs = getSharedPreferences("kupur_alerts", Context.MODE_PRIVATE)
+                    val notifiedTag = prefs.getString("notified_update_tag", "")
+                    if (!isManual && tag.isNotBlank() && tag != notifiedTag) {
+                        prefs.edit().putString("notified_update_tag", tag).apply()
+                        val dlUrl = res.optString("apkUrl", res.optString("releaseUrl"))
+                        try {
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                            ) {
+                                val tapIntent = Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
+                                val pi = PendingIntent.getActivity(this@MainActivity, 99881, tapIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                                val b = NotificationCompat.Builder(this@MainActivity, KupurSyncJobService.NOTIF_CHANNEL_UPDATES)
+                                    .setSmallIcon(R.mipmap.ic_launcher)
+                                    .setContentTitle("KÜPÜR Yeni Sürüm Hazır ($tag)")
+                                    .setContentText("Yeni sürüm yayınlandı. Güncellemek için dokunun.")
+                                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                                    .setAutoCancel(true)
+                                    .setContentIntent(pi)
+                                NotificationManagerCompat.from(this@MainActivity).notify(99881, b.build())
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                val qJson = org.json.JSONObject.quote(res.toString())
+                runOnUiThread {
+                    webView.evaluateJavascript(
+                        "window.__kupurOnUpdateInfo && window.__kupurOnUpdateInfo($qJson, ${if (isManual) "true" else "false"});",
+                        null
+                    )
+                }
             }
         }
 

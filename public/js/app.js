@@ -8,6 +8,8 @@
  * - Local live API + 24/7 static GitHub Pages compatibility
  */
 
+const APP_VERSION = '1.8.0';
+
 const STORAGE = {
   theme: 'kupur.theme',
   tab: 'kupur.tab',
@@ -24,6 +26,7 @@ const STORAGE = {
   customAlertKeywords: 'kupur.customAlertKeywords',
   alertSeenIds: 'kupur.alertSeenIds',
   alertInbox: 'kupur.alertInbox',
+  notifiedUpdateTag: 'kupur.notifiedUpdateTag',
 };
 
 const TAB_ICONS = {
@@ -190,6 +193,8 @@ const state = {
   // TTS & AI status
   ttsStatus: null,
   aiStatus: null,
+  serverVersion: '',
+  updateInfo: null,
   speakingArticleId: null,
   nativeTtsActive: false,
   activeSession: null, // { sessionId, totalChunks, currentIdx, ext, label, lang }
@@ -1143,6 +1148,11 @@ function checkNewItemsForTopicAlerts(items, allowNotify = true) {
     state.alertSeenIds = new Set(trimmed);
     state.alertBaselineReady = true;
     saveJsonStorage(STORAGE.alertSeenIds, trimmed);
+    if (window.KupurAndroid && typeof window.KupurAndroid.syncSeenAlertIdsJson === 'function') {
+      try {
+        window.KupurAndroid.syncSeenAlertIdsJson(JSON.stringify(trimmed));
+      } catch {}
+    }
     return;
   }
 
@@ -1162,6 +1172,11 @@ function checkNewItemsForTopicAlerts(items, allowNotify = true) {
   const trimmedSeen = Array.from(state.alertSeenIds).slice(-2500);
   state.alertSeenIds = new Set(trimmedSeen);
   saveJsonStorage(STORAGE.alertSeenIds, trimmedSeen);
+  if (window.KupurAndroid && typeof window.KupurAndroid.syncSeenAlertIdsJson === 'function') {
+    try {
+      window.KupurAndroid.syncSeenAlertIdsJson(JSON.stringify(trimmedSeen));
+    } catch {}
+  }
 
   if (!newMatched.length) return;
 
@@ -1595,6 +1610,8 @@ async function loadServerStatus() {
     const data = await res.json();
     state.ttsStatus = data.tts || null;
     state.aiStatus = data.ai || null;
+    if (data.version) state.serverVersion = String(data.version);
+    renderAboutInfo();
     const box = $('lan-urls');
     if (data.lanUrls && data.lanUrls.length) {
       box.innerHTML =
@@ -1603,9 +1620,173 @@ async function loadServerStatus() {
       box.classList.remove('hidden');
     }
     syncAiSettingsUi();
+    loadWinBgAutostartStatus();
   } catch {
     // ignore
   }
+}
+
+async function loadWinBgAutostartStatus() {
+  if (state.mode !== 'local') return;
+  try {
+    const res = await fetch('./api/background/autostart');
+    if (!res.ok) return;
+    const data = await res.json();
+    const row = $('win-bg-agent-row');
+    const chk = $('win-bg-agent-toggle');
+    if (row && chk && data.ok) {
+      row.classList.remove('hidden');
+      chk.checked = Boolean(data.enabled);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/* ==================== APP UPDATE CHECKER (GITHUB RELEASES) ==================== */
+function compareSemverClient(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const n = Math.max(pa.length, pb.length);
+  for (let i = 0; i < n; i++) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va !== vb) return va > vb ? 1 : -1;
+  }
+  return 0;
+}
+
+function applyUpdateInfoToUi(info, isManual = false) {
+  if (!info || !info.ok) {
+    if (isManual) showToast('Güncelleme sunucusuna şu an ulaşılamadı');
+    return;
+  }
+  state.updateInfo = info;
+  const statusEl = $('about-update-status');
+  const applyBtn = $('btn-about-apply-update');
+  const banner = $('update-banner');
+  const msg = $('update-banner-msg');
+
+  if (info.hasUpdate) {
+    const tag = info.tagName || `v${info.latestVersion}`;
+    if (statusEl) statusEl.textContent = `Yeni sürüm var: ${tag}`;
+    if (applyBtn) {
+      applyBtn.textContent = `${tag} Sürümüne Güncelle`;
+      applyBtn.classList.remove('hidden');
+    }
+    if (msg) msg.textContent = `Yeni KÜPÜR sürümü yayınlandı (${tag})`;
+    if (banner) banner.classList.remove('hidden');
+
+    const prevNotified = localStorage.getItem(STORAGE.notifiedUpdateTag) || '';
+    if (!isManual && tag && prevNotified !== tag) {
+      localStorage.setItem(STORAGE.notifiedUpdateTag, tag);
+      if (state.mode === 'local') {
+        dispatchNativeNotification(
+          `KÜPÜR Yeni Sürüm Hazır (${tag})`,
+          'Yeni sürüm yayınlandı. Güncellemek için KÜPÜR penceresindeki Güncelle düğmesine tıklayın.'
+        );
+      }
+    }
+    if (isManual) showToast(`Yeni sürüm bulundu: ${tag}`);
+  } else {
+    if (statusEl) statusEl.textContent = 'Güncel';
+    if (applyBtn) applyBtn.classList.add('hidden');
+    if (banner) banner.classList.add('hidden');
+    if (isManual) showToast('KÜPÜR en güncel sürümde');
+  }
+}
+
+window.__kupurOnUpdateInfo = (jsonStr, isManual) => {
+  try {
+    applyUpdateInfoToUi(JSON.parse(jsonStr), Boolean(isManual));
+  } catch {
+    if (isManual) showToast('Güncelleme kontrol edilemedi');
+  }
+};
+
+async function checkForAppUpdate(isManual = false) {
+  if (isManual) showToast('Güncellemeler denetleniyor...');
+  if (window.KupurAndroid && typeof window.KupurAndroid.checkAppUpdateAsync === 'function') {
+    window.KupurAndroid.checkAppUpdateAsync(Boolean(isManual));
+    return;
+  }
+  if (state.mode === 'local') {
+    try {
+      const res = await fetch(`./api/update/check?force=${isManual ? '1' : '0'}`);
+      const data = await res.json();
+      applyUpdateInfoToUi(data, isManual);
+      return;
+    } catch {
+      if (isManual) showToast('Güncelleme kontrol edilemedi');
+      return;
+    }
+  }
+  // Static web fallback
+  try {
+    const res = await fetch('https://api.github.com/repos/Efe-Ulas/kupur/releases/latest');
+    if (!res.ok) throw new Error('HTTP');
+    const rel = await res.json();
+    const tag = String(rel.tag_name || '').trim();
+    const latest = tag.replace(/^v/i, '');
+    applyUpdateInfoToUi(
+      {
+        ok: true,
+        currentVersion: APP_VERSION,
+        latestVersion: latest,
+        tagName: tag,
+        releaseUrl: rel.html_url || 'https://github.com/Efe-Ulas/kupur/releases/latest',
+        apkUrl: rel.html_url || 'https://github.com/Efe-Ulas/kupur/releases/latest',
+        hasUpdate: Boolean(latest) && compareSemverClient(latest, APP_VERSION) > 0,
+      },
+      isManual
+    );
+  } catch {
+    if (isManual) showToast('Güncelleme kontrol edilemedi');
+  }
+}
+
+async function performAppUpdate() {
+  const info = state.updateInfo;
+  if (!info || !info.hasUpdate) {
+    checkForAppUpdate(true);
+    return;
+  }
+  if (window.KupurAndroid && typeof window.KupurAndroid.openExternal === 'function') {
+    const dlUrl = info.apkUrl || info.releaseUrl || 'https://github.com/Efe-Ulas/kupur/releases/latest';
+    showToast('Yeni KUPUR.apk indiriliyor...');
+    window.KupurAndroid.openExternal(dlUrl);
+    return;
+  }
+  if (state.mode === 'local') {
+    const btn = $('btn-update-now');
+    const prevText = btn ? btn.textContent : 'Güncelle';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'İndiriliyor...';
+    }
+    showToast('Yeni sürüm GitHub üzerinden indiriliyor...');
+    try {
+      const res = await fetch('./api/update/apply', { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) {
+        showToast('Güncelleme tamamlandı! Değişiklikler için KÜPÜR penceresini kapatıp yeniden açın.');
+        $('update-banner-msg').textContent = 'Güncelleme kuruldu — KÜPÜR penceresini kapatıp yeniden açın.';
+        if (btn) btn.classList.add('hidden');
+      } else {
+        showToast(data.error || 'Otomatik güncelleme başarısız, sürüm sayfası açılıyor...');
+        window.open(info.releaseUrl || 'https://github.com/Efe-Ulas/kupur/releases/latest', '_blank');
+      }
+    } catch {
+      window.open(info.releaseUrl || 'https://github.com/Efe-Ulas/kupur/releases/latest', '_blank');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
+    }
+    return;
+  }
+  window.open(info.releaseUrl || 'https://github.com/Efe-Ulas/kupur/releases/latest', '_blank');
 }
 
 function syncAiSettingsUi() {
@@ -1696,6 +1877,37 @@ function getFilteredItems() {
 }
 
 /* ==================== RENDERING ==================== */
+function renderAboutInfo() {
+  let ver = APP_VERSION;
+  if (window.KupurAndroid && typeof window.KupurAndroid.getAppVersion === 'function') {
+    try {
+      const av = window.KupurAndroid.getAppVersion();
+      if (av) ver = String(av).trim();
+    } catch {
+      // keep default
+    }
+  } else if (state.serverVersion) {
+    ver = state.serverVersion;
+  }
+  const verLabel = ver.startsWith('v') ? ver : `v${ver}`;
+  const plat =
+    state.mode === 'android'
+      ? 'Android Uygulaması'
+      : state.mode === 'local'
+      ? 'Windows Masaüstü'
+      : 'Web (PWA)';
+  const activeCount = getAllSources().filter((s) => !state.disabledSources.has(s.id)).length;
+
+  const colVer = $('colophon-version');
+  const abVer = $('about-version');
+  const abPlat = $('about-platform');
+  const abSrc = $('about-sources');
+  if (colVer) colVer.textContent = verLabel;
+  if (abVer) abVer.textContent = verLabel;
+  if (abPlat) abPlat.textContent = plat;
+  if (abSrc) abSrc.textContent = `${activeCount || state.sources.length || 87} canlı kaynak`;
+}
+
 function renderAll() {
   const activeSrcCount = getAllSources().filter((s) => !state.disabledSources.has(s.id)).length;
   const edCnt = $('edition-sources-count');
@@ -1704,6 +1916,7 @@ function renderAll() {
   renderBookmarkBadge();
   renderBriefingBadge();
   renderAlertsBadge();
+  renderAboutInfo();
   renderTabs();
   renderSectionHeader();
   renderTopDirectory();
@@ -2520,11 +2733,17 @@ function toggleBookmark(article) {
 }
 
 /* ==================== SOURCES & AI SETTINGS DRAWER ==================== */
-function openSourcesDrawer() {
+function openSourcesDrawer(scrollToAbout = false) {
   syncAiSettingsUi();
+  renderAboutInfo();
   renderSourcesDrawer();
   $('sources-overlay').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
+  if (scrollToAbout) {
+    requestAnimationFrame(() => {
+      $('about-box')?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    });
+  }
 }
 
 function renderSourcesDrawer() {
@@ -2823,7 +3042,35 @@ function bindEvents() {
     renderAll();
   });
 
-  $('btn-sources').addEventListener('click', openSourcesDrawer);
+  $('btn-sources').addEventListener('click', () => openSourcesDrawer(false));
+  $('btn-open-about')?.addEventListener('click', () => openSourcesDrawer(true));
+  $('btn-check-update')?.addEventListener('click', () => checkForAppUpdate(true));
+  $('btn-about-apply-update')?.addEventListener('click', performAppUpdate);
+  $('btn-update-now')?.addEventListener('click', performAppUpdate);
+  $('btn-update-dismiss')?.addEventListener('click', () => {
+    $('update-banner')?.classList.add('hidden');
+  });
+
+  $('win-bg-agent-toggle')?.addEventListener('change', async (e) => {
+    const enabled = Boolean(e.target.checked);
+    try {
+      const res = await fetch('./api/background/autostart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showToast(
+          data.enabled
+            ? 'Arka plan takibi açıldı — pencere kapalıyken de bildirim alacaksınız'
+            : 'Arka plan takibi kapatıldı'
+        );
+      }
+    } catch {
+      showToast('Ayar güncellenemedi');
+    }
+  });
 
   $('btn-search-toggle').addEventListener('click', () => {
     const bar = $('search-bar');
@@ -3109,6 +3356,8 @@ async function init() {
   await auxPromise;
   renderAlertsBadge();
   if (state.activeTab === 'top') renderFeed();
+  // Silently check GitHub Releases for a newer KÜPÜR version shortly after boot
+  setTimeout(() => checkForAppUpdate(false), 3500);
 }
 
 init();

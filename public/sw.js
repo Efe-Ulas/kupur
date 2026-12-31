@@ -1,14 +1,15 @@
-const CACHE_NAME = 'kupur-v16';
+const CACHE_NAME = 'kupur-v18';
 const APP_SHELL = [
   './',
   './index.html',
-  './css/app.css?v=12',
-  './js/app.js?v=15',
+  './css/app.css?v=14',
+  './js/app.js?v=17',
   './data/stock_photos.json',
   './data/topics.json',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/top-logo.svg',
+  './icons/elyazmalari-amblem.png',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];

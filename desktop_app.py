@@ -19,7 +19,13 @@ if str(ROOT) not in sys.path:
 
 import webview  # type: ignore
 
-from server import BultenHandler, STORE
+from server import (
+    BultenHandler,
+    STORE,
+    ensure_bg_agent_running,
+    get_windows_autostart,
+    set_windows_autostart,
+)
 from tts_engine import preload_in_background
 
 
@@ -54,6 +60,14 @@ def main() -> None:
     def _deferred_boot() -> None:
         import time
         time.sleep(2.5)
+        # Enable background notification agent by default on first run if not configured yet
+        marker = ROOT / ".bg_autostart_init"
+        if not marker.exists():
+            try:
+                set_windows_autostart(True)
+                marker.write_text("1", encoding="utf-8")
+            except Exception:
+                pass
         STORE.trigger_background_refresh_if_stale()
         STORE.start_auto_refresh_loop(10 * 60)
         time.sleep(2.0)
@@ -89,6 +103,9 @@ def main() -> None:
             httpd.server_close()
         except Exception:
             pass
+        # Keep lightweight background sync & notification agent alive after window closes
+        if get_windows_autostart():
+            ensure_bg_agent_running()
 
 
 if __name__ == "__main__":
