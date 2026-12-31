@@ -1,9 +1,6 @@
 name: Haber Akisini Guncelle ve Yayinla
 
 on:
-  schedule:
-    # Her 30 dakikada bir otomatik guncelleme
-    - cron: '*/30 * * * *'
   workflow_dispatch:
   push:
     branches: [ main ]

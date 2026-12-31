@@ -9,6 +9,9 @@
  */
 
 const APP_VERSION = '1.8.0';
+// Opsiyonel: Kendi ücretsiz Cloudflare Worker proxy adresiniz (cloudflare-worker/rss-proxy.js)
+// Tanımlanırsa GitHub Pages Web sürümü tüm 87 kaynağı Actions cron olmadan canlı çeker.
+const WEB_RSS_PROXY = '';
 
 const STORAGE = {
   theme: 'kupur.theme',
@@ -27,6 +30,7 @@ const STORAGE = {
   alertSeenIds: 'kupur.alertSeenIds',
   alertInbox: 'kupur.alertInbox',
   notifiedUpdateTag: 'kupur.notifiedUpdateTag',
+  webLiveCache: 'kupur.webLiveCache',
 };
 
 const TAB_ICONS = {
@@ -1503,6 +1507,8 @@ async function loadFeeds(forceRefresh = false, opts = {}) {
       if (res.ok) {
         payload = await res.json();
         state.mode = 'static';
+        // Merge any previously browser-fetched live items cached in localStorage
+        payload = mergeWebLiveCacheIntoPayload(payload);
       }
     } catch (err) {
       console.error('Static feed load failed:', err);
@@ -1543,6 +1549,13 @@ async function loadFeeds(forceRefresh = false, opts = {}) {
 
   renderAll();
   checkNewItemsForTopicAlerts(state.items, true);
+
+  // In static Web mode (GitHub Pages), also refresh live RSS directly inside the user's browser
+  if (state.mode === 'static' && (forceRefresh || isWebLiveCacheStale())) {
+    refreshFeedsInBrowser({ silent: !forceRefresh || silent, prevIds });
+    return;
+  }
+
   if (forceRefresh) {
     if (silent) {
       const added = state.items.filter((it) => !prevIds.has(it.id)).length;
@@ -1550,6 +1563,212 @@ async function loadFeeds(forceRefresh = false, opts = {}) {
     } else {
       showToast('Küpür akışı güncellendi');
     }
+  }
+}
+
+/* ==================== BROWSER-SIDE LIVE RSS ENGINE (WEB / GITHUB PAGES) ==================== */
+const DIRECT_CORS_SOURCE_IDS = new Set([
+  'cumhuriyet', 'sozcu', 'bagimsiz-kocaeli', 'ses-kocaeli', 'kocaeli-koz',
+  'imece-mersin', 'anayurt-ankara', 'canakkale-kalem', 'telgraf-antep',
+  'kuzey-ekspres', 'iz-gazete', 'dokuz-eylul',
+]);
+
+function isWebLiveCacheStale() {
+  const cached = readJsonStorage(STORAGE.webLiveCache, null);
+  if (!cached || !cached.fetchedAt) return true;
+  return Date.now() - cached.fetchedAt > 10 * 60 * 1000;
+}
+
+function mergeWebLiveCacheIntoPayload(payload) {
+  const cached = readJsonStorage(STORAGE.webLiveCache, null);
+  if (!cached || !Array.isArray(cached.items) || !cached.items.length) return payload;
+  const byId = new Map((payload.items || []).map((it) => [it.id, it]));
+  for (const liveIt of cached.items) {
+    if (liveIt && liveIt.id && !byId.has(liveIt.id)) {
+      byId.set(liveIt.id, liveIt);
+    }
+  }
+  const merged = Array.from(byId.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  return {
+    ...payload,
+    generatedAt: cached.generatedAt || payload.generatedAt,
+    items: merged,
+  };
+}
+
+function upgradeBrowserImgUrl(url = '') {
+  let u = String(url || '').trim();
+  if (!u) return '';
+  u = u.replace(/\/rcman\/Cw\d{2,3}h\d{2,3}[^/]*\//, '/rcman/Cw1280h720q95gc/');
+  u = u.replace(/\/2\/(?:150|200|240|300|320)\/(?:84|112|135|169|180)\//, '/2/1280/720/');
+  if (u.includes('ichef.bbci.co.uk/')) u = u.replace(/\/(?:240|320|480)\//, '/976/');
+  if (u.includes('i.guim.co.uk/')) u = u.replace(/width=\d+/, 'width=1200');
+  if (u.includes('ytimg.com/vi/')) u = u.replace(/\/(?:hqdefault|mqdefault|default)\.jpg/, '/maxresdefault.jpg');
+  return u;
+}
+
+function stripHtmlClient(raw = '') {
+  return decodeHtmlEntities(String(raw || '').replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseRssXmlInBrowser(xmlText, src) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xmlText, 'text/xml');
+  if (doc.querySelector('parsererror')) return [];
+
+  const nodes = Array.from(doc.querySelectorAll('item, entry')).slice(0, 20);
+  const out = [];
+
+  for (const el of nodes) {
+    const title = stripHtmlClient(el.querySelector('title')?.textContent || '');
+    if (!title) continue;
+
+    let link = '';
+    const linkEl = el.querySelector('link');
+    if (linkEl) {
+      link = (linkEl.getAttribute('href') || linkEl.textContent || '').trim();
+    }
+    if (!link) {
+      const guid = (el.querySelector('guid, id')?.textContent || '').trim();
+      if (guid.startsWith('http')) link = guid;
+    }
+    if (!link.startsWith('http')) continue;
+
+    const descRaw = el.querySelector('description, summary')?.textContent || '';
+    const contentRaw = el.getElementsByTagNameNS('*', 'encoded')[0]?.textContent || el.querySelector('content')?.textContent || '';
+    let summary = stripHtmlClient(descRaw || contentRaw);
+    if (summary.length > 280) summary = summary.slice(0, 280).replace(/\s+\S*$/, '') + '…';
+
+    const dateStr = (el.querySelector('pubDate, published, updated')?.textContent || '').trim();
+    const parsedMs = dateStr ? Date.parse(dateStr) : NaN;
+    const ts = Number.isFinite(parsedMs) ? parsedMs / 1000 : Date.now() / 1000;
+    const publishedAt = Number.isFinite(parsedMs) ? new Date(parsedMs).toISOString() : new Date().toISOString();
+
+    let image = '';
+    const enc = el.querySelector('enclosure[url]');
+    if (enc && (enc.getAttribute('type') || '').includes('image')) {
+      image = enc.getAttribute('url') || '';
+    }
+    if (!image) {
+      const mediaNodes = el.getElementsByTagNameNS('*', 'content');
+      for (const mn of mediaNodes) {
+        const u = mn.getAttribute('url') || '';
+        if (u.startsWith('http')) {
+          image = u;
+          break;
+        }
+      }
+    }
+    if (!image) {
+      const thumbNodes = el.getElementsByTagNameNS('*', 'thumbnail');
+      if (thumbNodes[0]?.getAttribute('url')) image = thumbNodes[0].getAttribute('url');
+    }
+    if (!image) {
+      const imgMatch = (contentRaw || descRaw).match(/<img[^>]+src=["']([^"']+)["']/i);
+      if (imgMatch && imgMatch[1].startsWith('http')) image = imgMatch[1];
+    }
+    image = upgradeBrowserImgUrl(decodeHtmlEntities(image));
+
+    const id = `web-${stableHashInt(`${src.id}:${link}`).toString(36)}`;
+    out.push({
+      id,
+      title,
+      link,
+      summary,
+      content: '',
+      image,
+      publishedAt,
+      timestamp: ts,
+      author: stripHtmlClient(el.querySelector('author, creator')?.textContent || '').slice(0, 80),
+      categories: [],
+      sourceId: src.id,
+      sourceName: src.shortName || src.name,
+      sourceFullName: src.name,
+      sourceTag: src.tag || '',
+      tab: src.tab,
+      lang: src.lang || 'tr',
+    });
+  }
+  return out;
+}
+
+async function fetchOneFeedInBrowser(src) {
+  const targetUrl = src.url;
+  if (!targetUrl || targetUrl.includes('resmigazete.gov.tr')) return [];
+  const fetchUrl = WEB_RSS_PROXY
+    ? `${WEB_RSS_PROXY.replace(/\/$/, '')}/?url=${encodeURIComponent(targetUrl)}`
+    : targetUrl;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 7000);
+  try {
+    const res = await fetch(fetchUrl, { signal: ctrl.signal, cache: 'no-store' });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    return parseRssXmlInBrowser(xml, src);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refreshFeedsInBrowser({ silent = false, prevIds = null } = {}) {
+  const refreshBtn = $('btn-refresh');
+  if (!silent) refreshBtn?.classList.add('spinning');
+
+  // If user deployed a Cloudflare Worker proxy (WEB_RSS_PROXY), fetch ALL enabled sources;
+  // otherwise fetch CORS-open sources directly from the browser without any external server/Actions cost.
+  const activeSources = state.sources.filter(
+    (s) => !state.disabledSources.has(s.id) && (WEB_RSS_PROXY || DIRECT_CORS_SOURCE_IDS.has(s.id))
+  );
+
+  const collected = [];
+  const batchSize = 8;
+  for (let i = 0; i < activeSources.length; i += batchSize) {
+    const batch = activeSources.slice(i, i + batchSize);
+    const results = await Promise.all(batch.map((s) => fetchOneFeedInBrowser(s)));
+    for (const arr of results) collected.push(...arr);
+  }
+
+  refreshBtn?.classList.remove('spinning');
+
+  if (!collected.length) {
+    if (!silent) showToast('Akış güncel');
+    return;
+  }
+
+  const byLink = new Map(state.items.map((it) => [it.link, it]));
+  let newlyAdded = 0;
+  for (const it of collected) {
+    if (!byLink.has(it.link)) {
+      byLink.set(it.link, it);
+      newlyAdded++;
+    }
+  }
+
+  const merged = Array.from(byLink.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  const nowIso = new Date().toISOString();
+  state.items = merged;
+  state.generatedAt = nowIso;
+  state.lastFetchAtMs = Date.now();
+
+  // Persist browser-fetched live items (capped to 250 latest so localStorage stays light)
+  saveJsonStorage(STORAGE.webLiveCache, {
+    fetchedAt: Date.now(),
+    generatedAt: nowIso,
+    items: collected.slice(0, 250),
+  });
+
+  renderAll();
+  checkNewItemsForTopicAlerts(state.items, true);
+
+  if (!silent) {
+    showToast(newlyAdded > 0 ? `${newlyAdded} yeni haber tarayıcıdan güncellendi` : 'Küpür akışı güncel');
+  } else if (newlyAdded > 0 && prevIds) {
+    showToast(`${newlyAdded} yeni haber akışa eklendi`);
   }
 }
 

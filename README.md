@@ -53,7 +53,9 @@
 - Tarayıcı açmadan kendi masaüstü penceresinde (WebView2) çalışır; pencere kapatıldığında arka plan bildirim ajanı (`kupur_bg_agent.py`) hafif biçimde çalışmaya devam eder.
 
 ### Web (GitHub Pages)
-- Tarayıcıdan anında erişim için: **[https://efe-ulas.github.io/kupur/](https://efe-ulas.github.io/kupur/)** *(GitHub Actions tarafından her 30 dakikada bir otomatik güncellenir).*
+- Tarayıcıdan anında erişim için: **[https://efe-ulas.github.io/kupur/](https://efe-ulas.github.io/kupur/)**
+- **Sıfır Cron / İstemci Taraflı Yenileme:** GitHub Actions zamanlayıcısı kaldırıldı (yalnızca kod güncellendiğinde veya manuel tetiklendiğinde çalışır). Web sürümü, CORS izni veren kaynakları doğrudan kullanıcının tarayıcısında (`DOMParser` + `localStorage` önbelleği ile) yeniler; CORS engeli koyan tüm 71 kaynağın da tarayıcıdan 0 maliyetle canlı çekilmesi için depoda hazır 30 satırlık ücretsiz Cloudflare Worker şablonu (`cloudflare-worker/rss-proxy.js`) bulunur.
+- **Not:** `KUPUR.exe` (Windows) ve `KUPUR.apk` (Android) yerel uygulamaları CORS kısıtına takılmadığı için en başından beri tüm 87 kaynağı GitHub Actions'a ihtiyaç duymadan doğrudan cihaz üzerinde canlı çeker.
 
 ---
 

@@ -1,9 +1,9 @@
-const CACHE_NAME = 'kupur-v18';
+const CACHE_NAME = 'kupur-v19';
 const APP_SHELL = [
   './',
   './index.html',
   './css/app.css?v=14',
-  './js/app.js?v=17',
+  './js/app.js?v=18',
   './data/stock_photos.json',
   './data/topics.json',
   './manifest.webmanifest',
