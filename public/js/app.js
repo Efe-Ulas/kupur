@@ -8,7 +8,7 @@
  * - Local live API + 24/7 static GitHub Pages compatibility
  */
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 // Canlı Cloudflare Worker RSS Edge Proxy + Arka Plan Push Sunucusu (0 GitHub Actions cron maliyeti)
 const WEB_RSS_PROXY = 'https://kupur-rss-proxy.efecanaz36.workers.dev';
 
@@ -3009,6 +3009,31 @@ function renderSectionHeader() {
   });
 }
 
+function socialPlatformIconSvg(social) {
+  const key = String(social?.platform || social?.label || '').toLowerCase();
+  const url = String(social?.url || '').toLowerCase();
+  if (key === 'x' || url.includes('x.com/') || url.includes('twitter.com/')) {
+    return '<svg class="ext-pill-ico" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>';
+  }
+  if (key === 'instagram' || url.includes('instagram.com/')) {
+    return '<svg class="ext-pill-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>';
+  }
+  if (key === 'youtube' || url.includes('youtube.com/') || url.includes('youtu.be/')) {
+    return '<svg class="ext-pill-ico" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z"/></svg>';
+  }
+  if (key === 'facebook' || url.includes('facebook.com/')) {
+    return '<svg class="ext-pill-ico" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1v2.1H7.7v3h2.5V21h3.3Z"/></svg>';
+  }
+  if (key === 'telegram' || url.includes('t.me/')) {
+    return '<svg class="ext-pill-ico" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M21.5 3.5 2.7 10.8c-1.3.5-1.3 1.3-.2 1.6l4.8 1.5 11.1-7c.5-.3 1-.1.6.2l-9 8.1-.3 4.9c.5 0 .7-.2 1-.5l2.4-2.3 5 3.7c.9.5 1.6.2 1.8-.9l3.3-15.4c.3-1.3-.5-1.9-1.7-1.2Z"/></svg>';
+  }
+  return '<svg class="ext-pill-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>';
+}
+
+function renderSocialLinkPill(social) {
+  return `<a class="ext-pill" href="${escapeHtml(safeHttpUrl(social.url))}" target="_blank" rel="noopener noreferrer">${socialPlatformIconSvg(social)}<span>${escapeHtml(social.label)}</span><span aria-hidden="true">↗</span></a>`;
+}
+
 function renderTopDirectory() {
   const wrap = $('top-directory');
   const grid = $('top-dir-grid');
@@ -3026,12 +3051,7 @@ function renderTopDirectory() {
   grid.innerHTML = state.topDirectory
     .map((entry) => {
       const selected = state.selectedSourceId === entry.id;
-      const links = (entry.socials || [])
-        .map(
-          (s) =>
-            `<a class="ext-pill" href="${escapeHtml(safeHttpUrl(s.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.label)} ↗</a>`
-        )
-        .join('');
+      const links = (entry.socials || []).map((s) => renderSocialLinkPill(s)).join('');
       return `
         <div class="top-dir-card ${selected ? 'selected' : ''}">
           <div class="top-dir-card-top">
@@ -3158,12 +3178,7 @@ function renderFeed() {
       const selectedDir = state.selectedSourceId
         ? state.topDirectory.find((d) => d.id === state.selectedSourceId)
         : null;
-      const socialLinks = (selectedDir?.socials || [])
-        .map(
-          (s) =>
-            `<a class="ext-pill" href="${escapeHtml(safeHttpUrl(s.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.label)} ↗</a>`
-        )
-        .join('');
+      const socialLinks = (selectedDir?.socials || []).map((s) => renderSocialLinkPill(s)).join('');
       region.innerHTML = `
         <div class="top-official-empty">
           <div class="top-official-empty-kicker mono">DOĞRULANMIŞ RESMÎ KANALLAR</div>

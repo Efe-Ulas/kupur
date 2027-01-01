@@ -2985,6 +2985,17 @@ body.has-audio-bar .drawer-body {
   gap: 8px;
 }
 
+.ext-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ext-pill-ico {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
 /* ==================== SMART ARCHIVE RECOVERY STATUS BAR ==================== */
 .reader-recovery-bar {
   display: flex;

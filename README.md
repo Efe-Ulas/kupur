@@ -19,7 +19,7 @@
 
 ---
 
-## Öne Çıkan Özellikler (`v2.0.0`)
+## Öne Çıkan Özellikler (`v2.0.1`)
 
 - **5 Sekme · 87 Doğrulanmış Canlı Kaynak**
   - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV (+ YouTube), Yeni Yaşam
@@ -46,7 +46,7 @@
 ## Kurulum ve Kullanım
 
 ### Android (`KUPUR.apk`)
-- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v2.0.0)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
+- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v2.0.1)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
 - Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
 
 ### Windows (`KUPUR.exe`)
@@ -61,6 +61,10 @@
 ---
 
 ## Sürüm Geçmişi
+
+### `v2.0.1` — TÖP & Alanlar Resmî Bağlantı Denetimi & Platform İkonları
+- **Tüm TÖP & Alanlar Bağlantıları Doğrulandı:** TÖP (`tplmslzgrlkprts`, `toplumsal.ozgurluk.partisi`, YouTube, Facebook), El Yazmaları (`elyazmalaricom`, YouTube, Facebook), Mor Dayanışma (`mor_dayanisma`, YouTube, Facebook), Özgürlükçü Gençlik (`ozgurlukcugnclk`, YouTube), Kampüs Cadıları (`kampuscadilari`, `kampus.cadilari`, YouTube), Her Yer Çocuk (`HerYerCocuk`), Ekmek ve Onur (YouTube) ve Yol Erenleri (Instagram, Facebook) bağlantıları denetlenip güncellendi; kırık 404 ve üçüncü parti linkler temizlendi.
+- **Platform İkonları:** Alan dizinindeki ve boş durum kartındaki tüm harici kanallara eşleşen platform ikonları eklendi (`target="_blank" rel="noopener noreferrer"`).
 
 ### `v2.0.0` — TÖP & Alanlar Resmî Kaynak Mimarisi, Akıllı Arşiv Kurtarma Motoru & Ses/Çeviri İyileştirmeleri
 - **TÖP & Alanlar Yalnızca Resmî Kanallar:** Google News / Bing News üçüncü parti aramaları TÖP & Alanlar sekmesinden tamamen kaldırıldı. Yalnızca her alanın doğrulanmış resmî kanalları (`Resmî Web`, `YouTube`, `Telegram`, `Instagram`, `X`, `Facebook`) kabul edilir; eski üçüncü parti önbellek kayıtları otomatik temizlenir; yeni paylaşım olmayan alanlarda üçüncü parti haber yerine doğrudan resmî sosyal medya bağlantılı temiz boş durum gösterilir. *(Sol/Sosyalist, Türkiye, Yerel Basın ve Dünya sekmeleri değişmeden korunur.)*

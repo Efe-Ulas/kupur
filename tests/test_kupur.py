@@ -203,15 +203,20 @@ class TestTopOfficialOnlyArchitecture(unittest.TestCase):
         src = self.sources_by_id["kampus-cadilari"]
         self.assertIsNone(src.get("website"))
         self.assertEqual(src.get("url"), "")
-        # Official Instagram / X accepted
+        # Official Instagram / X / YouTube accepted
         self.assertTrue(
             fetcher.is_official_top_item(
-                {"tab": "top", "link": "https://www.instagram.com/kampuscadilari/p/ABC123/"}, src
+                {"tab": "top", "link": "https://www.instagram.com/kampus.cadilari/p/ABC123/"}, src
             )
         )
         self.assertTrue(
             fetcher.is_official_top_item(
-                {"tab": "top", "link": "https://x.com/KampusCadilari/status/12345"}, src
+                {"tab": "top", "link": "https://x.com/kampuscadilari/status/12345"}, src
+            )
+        )
+        self.assertTrue(
+            fetcher.is_official_top_item(
+                {"tab": "top", "link": "https://www.youtube.com/watch?v=abc123"}, src
             )
         )
         # Third-party press mentioning Kampüs Cadıları MUST be rejected
@@ -224,6 +229,44 @@ class TestTopOfficialOnlyArchitecture(unittest.TestCase):
                 fetcher.is_official_top_item({"tab": "top", "link": third_party}, src),
                 f"Should reject third-party link {third_party}",
             )
+
+    def test_verified_top_directory_social_links_and_no_dead_handles(self):
+        dir_by_id = {d["id"]: d for d in self.cfg.get("topDirectory", [])}
+        # Exact user-verified URLs must be present
+        top_urls = {s["url"] for s in dir_by_id["top-parti"]["socials"]}
+        self.assertIn("https://www.facebook.com/ToplumsalOzgurlukPartisi/", top_urls)
+        self.assertIn("https://www.youtube.com/c/Toplumsal%C3%96zg%C3%BCrl%C3%BCkPartisi/streams", top_urls)
+        self.assertIn("https://www.instagram.com/toplumsal.ozgurluk.partisi/", top_urls)
+        self.assertIn("https://x.com/tplmslzgrlkprts", top_urls)
+
+        mor_urls = {s["url"] for s in dir_by_id["mor-dayanisma"]["socials"]}
+        self.assertIn("https://www.mordayanisma.org/", mor_urls)
+        self.assertIn("https://www.instagram.com/mor_dayanisma/", mor_urls)
+        self.assertIn("https://www.youtube.com/@mordayanisma", mor_urls)
+
+        kc_urls = {s["url"] for s in dir_by_id["kampus-cadilari"]["socials"]}
+        self.assertIn("https://x.com/kampuscadilari", kc_urls)
+        self.assertIn("https://www.youtube.com/@kampuscadilari", kc_urls)
+        self.assertIn("https://www.instagram.com/kampus.cadilari/", kc_urls)
+
+        ey_urls = {s["url"] for s in dir_by_id["el-yazmalari"]["socials"]}
+        self.assertIn("https://x.com/elyazmalaricom", ey_urls)
+        self.assertIn("https://www.instagram.com/elyazmalaricom/", ey_urls)
+        self.assertIn("https://www.facebook.com/elyazmalari/", ey_urls)
+
+        # Ensure broken/legacy handles are completely gone from sources.json
+        raw_sources = (ROOT / "sources.json").read_text(encoding="utf-8")
+        for dead in (
+            "x.com/toplumsalozgurl\"",
+            "instagram.com/toplumsalozgurluk/",
+            "x.com/MorDayanismaa",
+            "instagram.com/mordayanisma/",
+            "x.com/ozgrlkcugenclik",
+            "x.com/elyazmalari\"",
+            "instagram.com/kampuscadilari/",
+            "feministbellek.org",
+        ):
+            self.assertNotIn(dead, raw_sources, f"Dead/legacy link still present: {dead}")
 
     def test_youtube_only_area_accepts_youtube_rejects_press(self):
         src = self.sources_by_id["her-yer-cocuk"]
@@ -266,9 +309,19 @@ class TestTopOfficialOnlyArchitecture(unittest.TestCase):
         self.assertTrue(status["ok"])
         self.assertEqual(status["count"], 0)
 
-        # Kampüs Cadıları (no RSS/YouTube/Telegram) returns clean empty list, never calls Google News
+        # Area with zero RSS/YouTube/Telegram returns clean empty list, never calls Google News
+        no_feed_area = {
+            "id": "test-social-only",
+            "name": "Test Sosyal Alan",
+            "tab": "top",
+            "url": "",
+            "website": None,
+            "source_verified": True,
+            "officialDomains": [],
+            "official_sources": {"instagram": "https://www.instagram.com/test/", "x": "https://x.com/test"},
+        }
         with mock.patch("fetcher.fetch_url") as mock_fetch:
-            items2, status2 = fetcher.fetch_source(self.sources_by_id["kampus-cadilari"])
+            items2, status2 = fetcher.fetch_source(no_feed_area)
             self.assertEqual(items2, [])
             self.assertTrue(status2["ok"])
             mock_fetch.assert_not_called()

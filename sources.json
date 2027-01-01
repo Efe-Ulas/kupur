@@ -40,9 +40,11 @@
       "description": "Açıklamalar, gündem değerlendirmeleri ve parti haberleri",
       "website": "https://toplumsalozgurluk.org",
       "socials": [
-        { "label": "Web", "url": "https://toplumsalozgurluk.org" },
-        { "label": "X", "url": "https://x.com/toplumsalozgurl" },
-        { "label": "Instagram", "url": "https://www.instagram.com/toplumsalozgurluk/" }
+        { "label": "Web", "platform": "web", "url": "https://toplumsalozgurluk.org" },
+        { "label": "X", "platform": "x", "url": "https://x.com/tplmslzgrlkprts" },
+        { "label": "Instagram", "platform": "instagram", "url": "https://www.instagram.com/toplumsal.ozgurluk.partisi/" },
+        { "label": "YouTube", "platform": "youtube", "url": "https://www.youtube.com/c/Toplumsal%C3%96zg%C3%BCrl%C3%BCkPartisi/streams" },
+        { "label": "Facebook", "platform": "facebook", "url": "https://www.facebook.com/ToplumsalOzgurlukPartisi/" }
       ]
     },
     {
@@ -51,10 +53,13 @@
       "shortName": "El Yazmaları",
       "area": "Teori & Yayın",
       "description": "Politik teori, güncel analiz, dosya ve çeviriler",
-      "website": "https://www.elyazmalari.com",
+      "website": "https://www.elyazmalari.com/",
       "socials": [
-        { "label": "Web", "url": "https://www.elyazmalari.com" },
-        { "label": "X", "url": "https://x.com/elyazmalari" }
+        { "label": "Web", "platform": "web", "url": "https://www.elyazmalari.com/" },
+        { "label": "X", "platform": "x", "url": "https://x.com/elyazmalaricom" },
+        { "label": "Instagram", "platform": "instagram", "url": "https://www.instagram.com/elyazmalaricom/" },
+        { "label": "YouTube", "platform": "youtube", "url": "https://www.youtube.com/channel/UCxPOG9i1QF9TYXM4szcIFTw" },
+        { "label": "Facebook", "platform": "facebook", "url": "https://www.facebook.com/elyazmalari/" }
       ]
     },
     {
@@ -63,11 +68,13 @@
       "shortName": "Mor Dayanışma",
       "area": "Kadın",
       "description": "Sosyalist feminist mücadele, açıklamalar ve dayanışma çağrıları",
-      "website": "https://www.mordayanisma.org",
+      "website": "https://www.mordayanisma.org/",
       "socials": [
-        { "label": "Web", "url": "https://www.mordayanisma.org" },
-        { "label": "X", "url": "https://x.com/MorDayanismaa" },
-        { "label": "Instagram", "url": "https://www.instagram.com/mordayanisma/" }
+        { "label": "Web", "platform": "web", "url": "https://www.mordayanisma.org/" },
+        { "label": "X", "platform": "x", "url": "https://x.com/mor_dayanisma" },
+        { "label": "Instagram", "platform": "instagram", "url": "https://www.instagram.com/mor_dayanisma/" },
+        { "label": "YouTube", "platform": "youtube", "url": "https://www.youtube.com/@mordayanisma" },
+        { "label": "Facebook", "platform": "facebook", "url": "https://www.facebook.com/MorDayanisma" }
       ]
     },
     {
@@ -76,11 +83,12 @@
       "shortName": "Özgürlükçü Gençlik",
       "area": "Gençlik",
       "description": "Üniversite ve lise gençliği, raporlar ve eylem gündemi",
-      "website": "https://ozgurlukcugenclik.org",
+      "website": "https://ozgurlukcugenclik.org/",
       "socials": [
-        { "label": "Web", "url": "https://ozgurlukcugenclik.org" },
-        { "label": "X", "url": "https://x.com/ozgrlkcugenclik" },
-        { "label": "Instagram", "url": "https://www.instagram.com/ozgurlukcugenclik/" }
+        { "label": "Web", "platform": "web", "url": "https://ozgurlukcugenclik.org/" },
+        { "label": "X", "platform": "x", "url": "https://x.com/ozgurlukcugnclk" },
+        { "label": "Instagram", "platform": "instagram", "url": "https://www.instagram.com/ozgurlukcugenclik/" },
+        { "label": "YouTube", "platform": "youtube", "url": "https://www.youtube.com/@OzgurlukcuGenclik" }
       ]
     },
     {
@@ -88,12 +96,12 @@
       "name": "Kampüs Cadıları",
       "shortName": "Kampüs Cadıları",
       "area": "Üniversiteli Kadınlar",
-      "description": "Üniversitelerde feminist öz örgütlenme — basın yansımaları ve sosyal kanallar",
-      "website": "https://x.com/KampusCadilari",
+      "description": "Üniversitelerde feminist öz örgütlenme — resmî sosyal medya ve YouTube kanalları",
+      "website": "https://x.com/kampuscadilari",
       "socials": [
-        { "label": "X", "url": "https://x.com/KampusCadilari" },
-        { "label": "Instagram", "url": "https://www.instagram.com/kampuscadilari/" },
-        { "label": "Arşiv", "url": "https://feministbellek.org/kampus-cadilari/" }
+        { "label": "X", "platform": "x", "url": "https://x.com/kampuscadilari" },
+        { "label": "Instagram", "platform": "instagram", "url": "https://www.instagram.com/kampus.cadilari/" },
+        { "label": "YouTube", "platform": "youtube", "url": "https://www.youtube.com/@kampuscadilari" }
       ]
     },
     {
@@ -104,9 +112,9 @@
       "description": "Çocuk hakları savunuculuğu, atölyeler ve Her Yer Çocuk TV videoları",
       "website": "https://www.youtube.com/@heryercocuktv",
       "socials": [
-        { "label": "YouTube", "url": "https://www.youtube.com/@heryercocuktv" },
-        { "label": "Instagram", "url": "https://www.instagram.com/heryercocuk/" },
-        { "label": "X", "url": "https://x.com/heryercocuk" }
+        { "label": "YouTube", "platform": "youtube", "url": "https://www.youtube.com/@heryercocuktv" },
+        { "label": "Instagram", "platform": "instagram", "url": "https://www.instagram.com/heryercocuk/" },
+        { "label": "X", "platform": "x", "url": "https://x.com/HerYerCocuk" }
       ]
     },
     {
@@ -117,8 +125,9 @@
       "description": "Sınıf odaklı emek mücadelesi, işçi direnişleri ve dayanışma gündemi",
       "website": "https://x.com/ekmekveonur",
       "socials": [
-        { "label": "X", "url": "https://x.com/ekmekveonur" },
-        { "label": "Instagram", "url": "https://www.instagram.com/ekmekveonur/" }
+        { "label": "X", "platform": "x", "url": "https://x.com/ekmekveonur" },
+        { "label": "Instagram", "platform": "instagram", "url": "https://www.instagram.com/ekmekveonur/" },
+        { "label": "YouTube", "platform": "youtube", "url": "https://www.youtube.com/@ekmekveonur" }
       ]
     },
     {
@@ -127,10 +136,12 @@
       "shortName": "Yol Erenleri",
       "area": "Alevi & İnanç",
       "description": "Özgürlükçü Alevi hareketi, laiklik, eşit yurttaşlık yazıları ve duyuruları",
-      "website": "https://www.yolerenleri.org",
+      "website": "https://www.yolerenleri.org/",
       "socials": [
-        { "label": "Web", "url": "https://www.yolerenleri.org" },
-        { "label": "X", "url": "https://x.com/YErenleri" }
+        { "label": "Web", "platform": "web", "url": "https://www.yolerenleri.org/" },
+        { "label": "X", "platform": "x", "url": "https://x.com/YErenleri" },
+        { "label": "Instagram", "platform": "instagram", "url": "https://www.instagram.com/yol.erenleri/" },
+        { "label": "Facebook", "platform": "facebook", "url": "https://www.facebook.com/yolerenleri/" }
       ]
     }
   ],
@@ -1003,10 +1014,10 @@
       "officialDomains": ["toplumsalozgurluk.org"],
       "official_sources": {
         "rss": "https://toplumsalozgurluk.org/feed/",
-        "instagram": "https://www.instagram.com/toplumsalozgurluk/",
-        "x": "https://x.com/toplumsalozgurl",
-        "facebook": null,
-        "youtube": null,
+        "instagram": "https://www.instagram.com/toplumsal.ozgurluk.partisi/",
+        "x": "https://x.com/tplmslzgrlkprts",
+        "facebook": "https://www.facebook.com/ToplumsalOzgurlukPartisi/",
+        "youtube": "https://www.youtube.com/c/Toplumsal%C3%96zg%C3%BCrl%C3%BCkPartisi/streams",
         "telegram": null
       },
       "source_verified": true,
@@ -1020,15 +1031,15 @@
       "shortName": "El Yazmaları",
       "tab": "top",
       "url": "https://www.elyazmalari.com/feed/",
-      "website": "https://www.elyazmalari.com",
-      "siteUrl": "https://www.elyazmalari.com",
+      "website": "https://www.elyazmalari.com/",
+      "siteUrl": "https://www.elyazmalari.com/",
       "officialDomains": ["elyazmalari.com"],
       "official_sources": {
         "rss": "https://www.elyazmalari.com/feed/",
-        "instagram": null,
-        "x": "https://x.com/elyazmalari",
-        "facebook": null,
-        "youtube": null,
+        "instagram": "https://www.instagram.com/elyazmalaricom/",
+        "x": "https://x.com/elyazmalaricom",
+        "facebook": "https://www.facebook.com/elyazmalari/",
+        "youtube": "https://www.youtube.com/channel/UCxPOG9i1QF9TYXM4szcIFTw",
         "telegram": null
       },
       "source_verified": true,
@@ -1042,15 +1053,15 @@
       "shortName": "Mor Dayanışma",
       "tab": "top",
       "url": "https://www.mordayanisma.org/feed/",
-      "website": "https://www.mordayanisma.org",
-      "siteUrl": "https://www.mordayanisma.org",
+      "website": "https://www.mordayanisma.org/",
+      "siteUrl": "https://www.mordayanisma.org/",
       "officialDomains": ["mordayanisma.org"],
       "official_sources": {
         "rss": "https://www.mordayanisma.org/feed/",
-        "instagram": "https://www.instagram.com/mordayanisma/",
-        "x": "https://x.com/MorDayanismaa",
-        "facebook": null,
-        "youtube": null,
+        "instagram": "https://www.instagram.com/mor_dayanisma/",
+        "x": "https://x.com/mor_dayanisma",
+        "facebook": "https://www.facebook.com/MorDayanisma",
+        "youtube": "https://www.youtube.com/@mordayanisma",
         "telegram": null
       },
       "source_verified": true,
@@ -1064,15 +1075,15 @@
       "shortName": "Özgürlükçü Gençlik",
       "tab": "top",
       "url": "https://ozgurlukcugenclik.org/feed/",
-      "website": "https://ozgurlukcugenclik.org",
-      "siteUrl": "https://ozgurlukcugenclik.org",
+      "website": "https://ozgurlukcugenclik.org/",
+      "siteUrl": "https://ozgurlukcugenclik.org/",
       "officialDomains": ["ozgurlukcugenclik.org"],
       "official_sources": {
         "rss": "https://ozgurlukcugenclik.org/feed/",
         "instagram": "https://www.instagram.com/ozgurlukcugenclik/",
-        "x": "https://x.com/ozgrlkcugenclik",
+        "x": "https://x.com/ozgurlukcugnclk",
         "facebook": null,
-        "youtube": null,
+        "youtube": "https://www.youtube.com/@OzgurlukcuGenclik",
         "telegram": null
       },
       "source_verified": true,
@@ -1087,14 +1098,15 @@
       "tab": "top",
       "url": "",
       "website": null,
-      "siteUrl": "https://x.com/KampusCadilari",
-      "officialDomains": [],
+      "youtubeHandle": "@kampuscadilari",
+      "siteUrl": "https://x.com/kampuscadilari",
+      "officialDomains": ["youtube.com", "youtu.be"],
       "official_sources": {
         "rss": null,
-        "instagram": "https://www.instagram.com/kampuscadilari/",
-        "x": "https://x.com/KampusCadilari",
+        "instagram": "https://www.instagram.com/kampus.cadilari/",
+        "x": "https://x.com/kampuscadilari",
         "facebook": null,
-        "youtube": null,
+        "youtube": "https://www.youtube.com/@kampuscadilari",
         "telegram": null
       },
       "source_verified": true,
@@ -1115,7 +1127,7 @@
       "official_sources": {
         "rss": null,
         "instagram": "https://www.instagram.com/heryercocuk/",
-        "x": "https://x.com/heryercocuk",
+        "x": "https://x.com/HerYerCocuk",
         "facebook": null,
         "youtube": "https://www.youtube.com/@heryercocuktv",
         "telegram": null
@@ -1132,14 +1144,15 @@
       "tab": "top",
       "url": "",
       "website": null,
+      "youtubeHandle": "@ekmekveonur",
       "siteUrl": "https://x.com/ekmekveonur",
-      "officialDomains": [],
+      "officialDomains": ["youtube.com", "youtu.be"],
       "official_sources": {
         "rss": null,
         "instagram": "https://www.instagram.com/ekmekveonur/",
         "x": "https://x.com/ekmekveonur",
         "facebook": null,
-        "youtube": null,
+        "youtube": "https://www.youtube.com/@ekmekveonur",
         "telegram": null
       },
       "source_verified": true,
@@ -1153,14 +1166,14 @@
       "shortName": "Yol Erenleri",
       "tab": "top",
       "url": "https://www.yolerenleri.org/feed/",
-      "website": "https://www.yolerenleri.org",
-      "siteUrl": "https://www.yolerenleri.org",
+      "website": "https://www.yolerenleri.org/",
+      "siteUrl": "https://www.yolerenleri.org/",
       "officialDomains": ["yolerenleri.org"],
       "official_sources": {
         "rss": "https://www.yolerenleri.org/feed/",
-        "instagram": null,
+        "instagram": "https://www.instagram.com/yol.erenleri/",
         "x": "https://x.com/YErenleri",
-        "facebook": null,
+        "facebook": "https://www.facebook.com/yolerenleri/",
         "youtube": null,
         "telegram": null
       },
