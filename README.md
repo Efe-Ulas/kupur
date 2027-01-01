@@ -19,7 +19,7 @@
 
 ---
 
-## Öne Çıkan Özellikler (`v1.9.0`)
+## Öne Çıkan Özellikler (`v1.9.1`)
 
 - **5 Sekme · 87 Doğrulanmış Canlı Kaynak**
   - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV (+ YouTube), Yeni Yaşam
@@ -46,7 +46,7 @@
 ## Kurulum ve Kullanım
 
 ### Android (`KUPUR.apk`)
-- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v1.9.0)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
+- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v1.9.1)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
 - Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
 
 ### Windows (`KUPUR.exe`)
@@ -61,6 +61,11 @@
 ---
 
 ## Sürüm Geçmişi
+
+### `v1.9.1` — Canlı FCM Push Aktivasyonu, Doze-Delici AlarmManager & Uçtan Uca Bildirim İyileştirmeleri
+- **Canlı FCM Yüksek Öncelikli Push:** Firebase Cloud Messaging + Cloudflare Worker Cron/KV entegrasyonu doğrulandı; telefon ekranı saatlerce kilitli ve uygulama tamamen kapalıyken dahi seçili konularda anında bildirim gelir.
+- **Doze-Delici Yedek + Üretici Kısayolu:** `KupurAlarmReceiver` (`AlarmManager.setAndAllowWhileIdle`) + hızlandırılmış `WorkManager` yedeği ve Honor/Huawei/Xiaomi/Samsung **Arka Plan Başlatma İzni** kısayolu eklendi.
+- **Çift Bildirim & Tıklama Düzeltmeleri:** Kotlin ve WebView için tek kanonik `deviceId`, `KupurFirebaseMessagingService` içinde `seen_ids` tekilleştirmesi, FCM aktifken gereksiz yerel taramanın kapatılması, Cloudflare Worker'da tek KV anahtarlı (`state:cron`) dilim bazlama + `fallbackUrls` desteği, `sw.js` `pushsubscriptionchange` ve yeni haber bildirimine tıklayınca otomatik akış yenileyip haberi açma desteği eklendi.
 
 ### `v1.9.0` — Hibrit Push (FCM + Web Push VAPID), WorkManager & Tam Güvenlik Sertleştirmesi
 - **Kapalı Uygulama Push Mimarisi:** Cloudflare Worker'a (`cloudflare-worker/rss-proxy.js`) 5 dk döner Cron tarayıcısı, KV abonelik/tekilleştirme deposu, RFC 8291 Web Push (VAPID) ve FCM HTTP v1 yüksek öncelikli push gönderici eklendi ([PUSH_SETUP.md](cloudflare-worker/PUSH_SETUP.md)).

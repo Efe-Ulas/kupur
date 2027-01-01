@@ -4,12 +4,12 @@ import android.content.Context
 import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import org.json.JSONArray
 import java.util.concurrent.Executors
 
 /**
  * Receives high-priority Firebase Cloud Messaging (FCM) pushes from Cloudflare Worker Cron
  * even when KÜPÜR is completely closed, swiped from Recents, or in Android Doze Mode.
+ * Deduplicates against local seen_ids_json before posting so WorkManager + FCM never double-notify.
  */
 class KupurFirebaseMessagingService : FirebaseMessagingService() {
 
@@ -36,8 +36,15 @@ class KupurFirebaseMessagingService : FirebaseMessagingService() {
         val articleId = data["articleId"] ?: ""
         val topicLabel = data["topicLabel"] ?: ""
         val sourceName = data["sourceName"] ?: "KÜPÜR"
+        val articleUrl = data["url"] ?: ""
 
         if (body.isBlank() && title.isBlank()) return
+
+        // Prevent duplicate notification if WorkManager or foreground already notified this article
+        if (articleId.isNotBlank() && NotificationHelper.isArticleSeen(applicationContext, articleId)) {
+            Log.i(TAG, "Skipping duplicate FCM article: $articleId")
+            return
+        }
 
         val posted = NotificationHelper.postArticleNotification(
             context = applicationContext,
@@ -46,31 +53,12 @@ class KupurFirebaseMessagingService : FirebaseMessagingService() {
             articleId = articleId,
             topicLabel = topicLabel,
             sourceName = sourceName,
-            recordInInbox = true
+            recordInInbox = true,
+            articleUrl = articleUrl
         )
 
         if (posted && articleId.isNotBlank()) {
-            recordSeenId(articleId)
-        }
-    }
-
-    private fun recordSeenId(articleId: String) {
-        try {
-            val prefs = getSharedPreferences(NotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
-            val saved = prefs.getString("seen_ids_json", "[]") ?: "[]"
-            val arr = try { JSONArray(saved) } catch (_: Exception) { JSONArray() }
-            val list = LinkedHashSet<String>()
-            for (i in 0 until arr.length()) {
-                val id = arr.optString(i)
-                if (id.isNotBlank()) list.add(id)
-            }
-            list.add(articleId)
-            val trimmed = list.toList().takeLast(2500)
-            val out = JSONArray()
-            for (id in trimmed) out.put(id)
-            prefs.edit().putString("seen_ids_json", out.toString()).apply()
-        } catch (e: Exception) {
-            Log.w(TAG, "recordSeenId failed: ${e.message}")
+            NotificationHelper.recordSeenId(applicationContext, articleId)
         }
     }
 }

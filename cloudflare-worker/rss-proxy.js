@@ -13,11 +13,13 @@
  * - Secret (Android FCM için): FCM_SERVICE_ACCOUNT_JSON
  */
 
-const WORKER_VERSION = "1.9.0";
+const WORKER_VERSION = "1.9.1";
 const SOURCES_MANIFEST_URL =
   "https://raw.githubusercontent.com/Efe-Ulas/kupur/main/sources.json";
 const MAX_FEEDS_PER_CRON_BATCH = 28;
+const MAX_CRON_FETCH_BUDGET = 42;
 const MAX_SEEN_IDS = 2500;
+const CRON_STATE_KEY = "state:cron";
 
 const ALLOWED_ORIGINS = new Set([
   "https://efe-ulas.github.io",
@@ -503,6 +505,24 @@ async function listSubscribers(kv) {
   return out;
 }
 
+async function loadCronState(kv) {
+  try {
+    const raw = await kv.get(CRON_STATE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        batchCursor: Number(parsed.batchCursor || 0) || 0,
+        bootstrappedBatches: Array.isArray(parsed.bootstrappedBatches) ? parsed.bootstrappedBatches : [],
+        seenIds: Array.isArray(parsed.seenIds) ? parsed.seenIds : [],
+        lastCron: parsed.lastCron || null,
+      };
+    }
+  } catch {
+    // start clean
+  }
+  return { batchCursor: 0, bootstrappedBatches: [], seenIds: [], lastCron: null };
+}
+
 async function runScheduledPushScan(env) {
   if (!env.KUPUR_PUSH_KV) {
     console.log(JSON.stringify({ event: "cron_skip", reason: "KUPUR_PUSH_KV not bound" }));
@@ -511,15 +531,15 @@ async function runScheduledPushScan(env) {
 
   const kv = env.KUPUR_PUSH_KV;
   const subs = await listSubscribers(kv);
+  // Zero KV writes when no active subscribers exist (preserves 1,000 writes/day Free Tier quota)
   if (!subs.length) {
-    await kv.put(
-      "state:last_cron",
-      JSON.stringify({ ranAt: new Date().toISOString(), status: "idle_no_subscribers" })
-    );
+    console.log(JSON.stringify({ event: "cron_idle", reason: "no_subscribers" }));
     return;
   }
 
+  let fetchCount = 0;
   // Load source catalog (edge-cached 1h)
+  fetchCount++;
   const srcResp = await fetch(SOURCES_MANIFEST_URL, {
     cf: { cacheTtl: 3600, cacheEverything: true },
   });
@@ -533,35 +553,42 @@ async function runScheduledPushScan(env) {
   );
   if (!allSources.length) return;
 
-  // Rotating batch so every invocation stays safely under Cloudflare Free Tier's 50 subrequest limit
+  const cronState = await loadCronState(kv);
   const totalBatches = Math.max(1, Math.ceil(allSources.length / MAX_FEEDS_PER_CRON_BATCH));
-  const prevCursor = Number((await kv.get("state:batch_cursor")) || "0") || 0;
-  const batchIdx = prevCursor % totalBatches;
+  const batchIdx = cronState.batchCursor % totalBatches;
   const start = batchIdx * MAX_FEEDS_PER_CRON_BATCH;
   const batchSources = allSources.slice(start, start + MAX_FEEDS_PER_CRON_BATCH);
-  await kv.put("state:batch_cursor", String((batchIdx + 1) % totalBatches));
 
-  const seenRaw = await kv.get("state:seen_ids");
-  const seenList = seenRaw ? JSON.parse(seenRaw) : [];
-  const seenSet = new Set(Array.isArray(seenList) ? seenList : []);
-  const isInitialBootstrap = seenSet.size === 0;
+  const bootstrappedSet = new Set(cronState.bootstrappedBatches);
+  const isBatchBootstrap = !bootstrappedSet.has(batchIdx);
+  const seenSet = new Set(cronState.seenIds);
 
   const fetchedLists = await Promise.all(
     batchSources.map(async (src) => {
-      try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 5000);
-        const r = await fetch(src.url, {
-          signal: ctrl.signal,
-          headers: { "User-Agent": `KupurPushBot/${WORKER_VERSION}` },
-          cf: { cacheTtl: 180, cacheEverything: true },
-        }).finally(() => clearTimeout(timer));
-        if (!r.ok) return [];
-        const txt = await r.text();
-        return await parseFeedItemsLight(txt, src);
-      } catch {
-        return [];
+      const candidates = [src.url];
+      if (Array.isArray(src.fallbackUrls) && src.fallbackUrls[0]) {
+        candidates.push(src.fallbackUrls[0]);
       }
+      for (let i = 0; i < candidates.length; i++) {
+        if (i > 0 && fetchCount >= MAX_CRON_FETCH_BUDGET) break;
+        fetchCount++;
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 5000);
+          const r = await fetch(candidates[i], {
+            signal: ctrl.signal,
+            headers: { "User-Agent": `KupurPushBot/${WORKER_VERSION}` },
+            cf: { cacheTtl: 180, cacheEverything: true },
+          }).finally(() => clearTimeout(timer));
+          if (!r.ok) continue;
+          const txt = await r.text();
+          const parsed = await parseFeedItemsLight(txt, src);
+          if (parsed.length) return parsed;
+        } catch {
+          // try fallback if budget allows
+        }
+      }
+      return [];
     })
   );
 
@@ -570,18 +597,16 @@ async function runScheduledPushScan(env) {
     for (const it of list) {
       if (!seenSet.has(it.id)) {
         seenSet.add(it.id);
-        if (!isInitialBootstrap) newItems.push(it);
+        if (!isBatchBootstrap) newItems.push(it);
       }
     }
   }
-
-  const trimmedSeen = Array.from(seenSet).slice(-MAX_SEEN_IDS);
-  await kv.put("state:seen_ids", JSON.stringify(trimmedSeen));
+  bootstrappedSet.add(batchIdx);
 
   let deliveries = 0;
   let deliveryErrors = 0;
 
-  if (!isInitialBootstrap && newItems.length > 0) {
+  if (!isBatchBootstrap && newItems.length > 0) {
     for (const sub of subs) {
       const matched = [];
       for (const it of newItems) {
@@ -630,13 +655,24 @@ async function runScheduledPushScan(env) {
   const summary = {
     ranAt: new Date().toISOString(),
     batch: `${batchIdx + 1}/${totalBatches}`,
+    bootstrapped: isBatchBootstrap,
     fetchedFeeds: batchSources.length,
     newItems: newItems.length,
     subscribers: subs.length,
     deliveries,
     deliveryErrors,
   };
-  await kv.put("state:last_cron", JSON.stringify(summary));
+
+  // Single consolidated KV write per active Cron run (<= 288 writes/day, well within 1,000/day Free Tier)
+  await kv.put(
+    CRON_STATE_KEY,
+    JSON.stringify({
+      batchCursor: (batchIdx + 1) % totalBatches,
+      bootstrappedBatches: Array.from(bootstrappedSet),
+      seenIds: Array.from(seenSet).slice(-MAX_SEEN_IDS),
+      lastCron: summary,
+    })
+  );
   console.log(JSON.stringify({ event: "cron_complete", ...summary }));
 }
 
@@ -662,12 +698,8 @@ export default {
     if (request.method === "GET" && path === "/health") {
       let lastCron = null;
       if (env.KUPUR_PUSH_KV) {
-        try {
-          const raw = await env.KUPUR_PUSH_KV.get("state:last_cron");
-          if (raw) lastCron = JSON.parse(raw);
-        } catch {
-          // ignore
-        }
+        const st = await loadCronState(env.KUPUR_PUSH_KV);
+        lastCron = st.lastCron;
       }
       return jsonResponse(request, {
         ok: true,

@@ -95,7 +95,24 @@ class TestWorkerAndCatalogIntegrity(unittest.TestCase):
         sw_js = (ROOT / "public" / "sw.js").read_text(encoding="utf-8")
         self.assertIn("addEventListener('push'", sw_js)
         self.assertIn("addEventListener('notificationclick'", sw_js)
+        self.assertIn("addEventListener('pushsubscriptionchange'", sw_js)
         self.assertIn("ignoreSearch: true", sw_js)
+
+    def test_worker_uses_single_cron_kv_key_and_per_batch_bootstrap(self):
+        worker_js = (ROOT / "cloudflare-worker" / "rss-proxy.js").read_text(encoding="utf-8")
+        self.assertIn('const CRON_STATE_KEY = "state:cron"', worker_js)
+        self.assertIn("bootstrappedBatches", worker_js)
+        self.assertIn("fallbackUrls", worker_js)
+        self.assertNotIn("state:batch_cursor", worker_js)
+        self.assertNotIn("state:seen_ids", worker_js)
+
+    def test_android_fcm_dedup_and_single_device_id(self):
+        fcm_kt = (ROOT / "android-app" / "app" / "src" / "main" / "java" / "com" / "kupur" / "app" / "KupurFirebaseMessagingService.kt").read_text(encoding="utf-8")
+        self.assertIn("NotificationHelper.isArticleSeen", fcm_kt)
+        app_js = (ROOT / "public" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("window.KupurAndroid.getDeviceId()", app_js)
+        self.assertIn("tryResolvePendingArticleOpen", app_js)
+        self.assertIn("drainAndroidBackgroundInbox()", app_js)
 
 
 if __name__ == "__main__":

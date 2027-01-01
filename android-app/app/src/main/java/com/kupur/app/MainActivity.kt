@@ -2,6 +2,7 @@ package com.kupur.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -51,14 +52,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     @Volatile
     private var refreshingFeeds = false
     private var pendingArticleIdFromNotif: String? = null
+    private var pendingArticleUrlFromNotif: String? = null
 
     companion object {
-        private const val NOTIF_CHANNEL_ID = "kupur_topic_alerts"
         private const val REQ_POST_NOTIF = 1042
         private const val POCKET_TTS_SPACE_API = "https://wite-tech-pocket-tts-turkish.hf.space/gradio_api/call/synthesize"
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -73,6 +75,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         KupurSyncWorker.schedulePeriodicSync(applicationContext)
         initFirebaseMessagingToken()
         pendingArticleIdFromNotif = intent?.getStringExtra("article_id")
+        pendingArticleUrlFromNotif = intent?.getStringExtra("article_url")
 
         rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#111110"))
@@ -127,9 +130,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 val aid = pendingArticleIdFromNotif
+                val aurl = pendingArticleUrlFromNotif ?: ""
                 if (!aid.isNullOrBlank()) {
                     pendingArticleIdFromNotif = null
-                    openArticleInWebView(aid)
+                    pendingArticleUrlFromNotif = null
+                    openArticleInWebView(aid, aurl)
                 }
             }
 
@@ -224,16 +229,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onNewIntent(intent)
         setIntent(intent)
         val aid = intent.getStringExtra("article_id")
+        val aurl = intent.getStringExtra("article_url") ?: ""
         if (!aid.isNullOrBlank()) {
-            openArticleInWebView(aid)
+            openArticleInWebView(aid, aurl)
         }
     }
 
-    private fun openArticleInWebView(articleId: String) {
+    private fun openArticleInWebView(articleId: String, articleUrl: String = "") {
         val quotedId = JSONObject.quote(articleId)
+        val quotedUrl = JSONObject.quote(articleUrl)
         webView.postDelayed({
             webView.evaluateJavascript(
-                "window.__kupurOpenArticleById && window.__kupurOpenArticleById($quotedId);",
+                "window.__kupurOpenArticleById && window.__kupurOpenArticleById($quotedId, $quotedUrl);",
                 null
             )
         }, 450)
@@ -411,9 +418,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         fun getAppVersion(): String {
             return try {
                 val pInfo = packageManager.getPackageInfo(packageName, 0)
-                pInfo.versionName ?: "1.9.0"
+                pInfo.versionName ?: "1.9.1"
             } catch (_: Exception) {
-                "1.9.0"
+                "1.9.1"
             }
         }
 
@@ -551,6 +558,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         @JavascriptInterface
+        @Suppress("DEPRECATION")
         fun setThemeColors(isDark: Boolean) {
             runOnUiThread {
                 val bg = Color.parseColor(if (isDark) "#111110" else "#F4F0E6")
@@ -605,6 +613,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         @JavascriptInterface
+        fun getDeviceId(): String {
+            return NotificationHelper.getOrCreateDeviceId(applicationContext)
+        }
+
+        @JavascriptInterface
         fun getFcmToken(): String {
             return getSharedPreferences(NotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
                 .getString("fcm_token", "") ?: ""
@@ -639,7 +652,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 .put("ignoringBatteryOptimizations", ignoringBat)
                 .put("fcmReady", fcmReady)
                 .put("fcmToken", fcmToken)
+                .put("fcmSyncedOk", prefs.getBoolean("fcm_synced_ok", false))
+                .put("fcmLastError", prefs.getString("fcm_last_error", "") ?: "")
                 .put("workManagerScheduled", prefs.getBoolean("work_manager_scheduled", false))
+                .put("alarmScheduled", prefs.getBoolean("alarm_scheduled", false))
                 .put("lastSyncAtMs", prefs.getLong("last_sync_at_ms", 0L))
                 .put("lastSyncStatus", prefs.getString("last_sync_status", "") ?: "")
                 .put("lastSyncError", prefs.getString("last_sync_error", "") ?: "")
@@ -676,6 +692,42 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                     } catch (_: Exception) {
                     }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openOemAutoStartSettings() {
+            runOnUiThread {
+                val oemIntents = listOf(
+                    // Honor (MagicOS) / Huawei (EMUI) App Launch Manager
+                    Intent().setComponent(ComponentName("com.hihonor.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")),
+                    Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")),
+                    Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity")),
+                    Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity")),
+                    // Xiaomi / Redmi / POCO (MIUI / HyperOS)
+                    Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+                    // Oppo / Realme / OnePlus (ColorOS)
+                    Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
+                    Intent().setComponent(ComponentName("com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity")),
+                    // Vivo
+                    Intent().setComponent(ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity")),
+                    // Samsung
+                    Intent().setComponent(ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"))
+                )
+                for (cand in oemIntents) {
+                    try {
+                        cand.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (packageManager.resolveActivity(cand, PackageManager.MATCH_DEFAULT_ONLY) != null) {
+                            startActivity(cand)
+                            return@runOnUiThread
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
                 }
             }
         }

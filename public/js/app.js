@@ -8,7 +8,7 @@
  * - Local live API + 24/7 static GitHub Pages compatibility
  */
 
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.1';
 // Canlı Cloudflare Worker RSS Edge Proxy + Arka Plan Push Sunucusu (0 GitHub Actions cron maliyeti)
 const WEB_RSS_PROXY = 'https://kupur-rss-proxy.efecanaz36.workers.dev';
 
@@ -222,6 +222,8 @@ const state = {
   pushConfig: null,
   pushSubscribed: false,
   fcmToken: localStorage.getItem(STORAGE.fcmToken) || '',
+  pendingOpenArticleId: '',
+  pendingOpenArticleUrl: '',
   _allItemsCache: null,
   _allItemsRefA: null,
   _allItemsRefB: null,
@@ -269,6 +271,18 @@ function safeHttpUrl(raw = '') {
 }
 
 function getOrCreateDeviceId() {
+  // On Android APK, always share Kotlin's single canonical device_id so KV never stores duplicate subscriptions
+  if (window.KupurAndroid && typeof window.KupurAndroid.getDeviceId === 'function') {
+    try {
+      const nativeId = String(window.KupurAndroid.getDeviceId() || '').trim();
+      if (nativeId) {
+        localStorage.setItem(STORAGE.deviceId, nativeId);
+        return nativeId;
+      }
+    } catch {
+      // fall through
+    }
+  }
   let id = localStorage.getItem(STORAGE.deviceId) || '';
   if (!id) {
     const rand =
@@ -1185,29 +1199,16 @@ async function syncPushSubscriptionToWorker(payload = null) {
   const prefs = payload || buildAlertPrefsPayload();
   const deviceId = getOrCreateDeviceId();
 
-  // 1. Android APK with FCM token (Option A: high-priority push via Cloudflare Cron -> FCM HTTP v1)
+  // 1. Android APK: Kotlin NotificationHelper.syncFcmSubscriptionToWorker() owns the single FCM KV subscription
   if (state.mode === 'android') {
-    const token =
-      state.fcmToken ||
-      (window.KupurAndroid && typeof window.KupurAndroid.getFcmToken === 'function'
-        ? window.KupurAndroid.getFcmToken()
-        : '');
-    if (token) {
-      state.fcmToken = token;
-      localStorage.setItem(STORAGE.fcmToken, token);
+    if (window.KupurAndroid && typeof window.KupurAndroid.getNotificationDiagnosticsJson === 'function') {
       try {
-        const res = await fetch(`${WEB_RSS_PROXY}/push/subscribe`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            deviceId,
-            kind: 'fcm',
-            fcmToken: token,
-            ...prefs,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        state.pushSubscribed = Boolean(res.ok && data.ok && prefs.enabled);
+        const diag = JSON.parse(window.KupurAndroid.getNotificationDiagnosticsJson());
+        if (diag.fcmToken) {
+          state.fcmToken = diag.fcmToken;
+          localStorage.setItem(STORAGE.fcmToken, diag.fcmToken);
+        }
+        state.pushSubscribed = Boolean(diag.fcmReady && diag.fcmToken && diag.fcmSyncedOk && prefs.enabled);
         return state.pushSubscribed;
       } catch {
         return false;
@@ -1299,6 +1300,7 @@ function ingestBackgroundAlertEntry(entry) {
     title: decodeHtmlEntities(entry.title || ''),
     sourceName: entry.sourceName || 'KÜPÜR',
     topicLabel: entry.topicLabel || 'Konu Bildirimi',
+    url: entry.url || '',
     timestamp: Number(entry.timestamp) || Math.floor(Date.now() / 1000),
     unread: true,
   };
@@ -1334,10 +1336,12 @@ async function renderAlertDiagnostics() {
   const lastEl = $('diag-last-sync');
   const btnSettings = $('btn-open-notif-settings');
   const btnBattery = $('btn-ignore-battery');
+  const btnOem = $('btn-oem-autostart');
   if (!badge || !permEl || !chanEl || !lastEl) return;
 
   btnSettings?.classList.add('hidden');
   btnBattery?.classList.add('hidden');
+  btnOem?.classList.add('hidden');
   batRow?.classList.add('hidden');
 
   if (state.mode === 'android' && window.KupurAndroid && typeof window.KupurAndroid.getNotificationDiagnosticsJson === 'function') {
@@ -1348,9 +1352,15 @@ async function renderAlertDiagnostics() {
       if (!granted) btnSettings?.classList.remove('hidden');
 
       const hasFcm = Boolean(diag.fcmReady && diag.fcmToken);
+      const fcmSynced = Boolean(hasFcm && diag.fcmSyncedOk);
       const wmActive = Boolean(diag.workManagerScheduled);
-      chanEl.textContent = hasFcm
-        ? 'FCM Push + WorkManager (Aktif)'
+      const alarmActive = Boolean(diag.alarmScheduled);
+      chanEl.textContent = fcmSynced
+        ? 'FCM Push (Aktif · Sunucu Bağlı)'
+        : hasFcm
+        ? `FCM Bekliyor (${diag.fcmLastError || 'Sunucu ayarı'}) · Doze Alarm + WorkManager`
+        : alarmActive
+        ? 'Doze Alarm + WorkManager (15 dk)'
         : wmActive
         ? 'WorkManager RSS Yedeği (15 dk)'
         : 'Planlanmadı';
@@ -1359,6 +1369,7 @@ async function renderAlertDiagnostics() {
       const batOk = Boolean(diag.ignoringBatteryOptimizations);
       batEl.textContent = batOk ? 'Kısıtlamasız (Önerilen)' : 'Kısıtlı (Gecikme olabilir)';
       if (!batOk) btnBattery?.classList.remove('hidden');
+      if (!fcmSynced) btnOem?.classList.remove('hidden');
 
       if (diag.lastSyncAtMs > 0) {
         const rel = formatRelativeTime('', Math.floor(diag.lastSyncAtMs / 1000)) || 'az önce';
@@ -1371,7 +1382,7 @@ async function renderAlertDiagnostics() {
       if (!granted) {
         badge.textContent = 'İzin Gerekli';
         badge.classList.add('err');
-      } else if (hasFcm || batOk) {
+      } else if (fcmSynced || batOk) {
         badge.textContent = 'Hazır';
         badge.classList.add('ok');
       } else {
@@ -1719,25 +1730,64 @@ function renderAlertsDrawer() {
           saveJsonStorage(STORAGE.alertInbox, state.alertInbox);
           renderAlertsBadge();
           closeOverlays();
-          openArticleById(aid);
+          openArticleById(aid, found?.url || '');
         });
       });
     }
   }
 }
 
-function openArticleById(articleId) {
-  if (!articleId) return;
-  const art = getAllItems().find((it) => it.id === articleId);
+function tryResolvePendingArticleOpen() {
+  if (!state.pendingOpenArticleId) return;
+  const aid = state.pendingOpenArticleId;
+  const fallbackUrl = state.pendingOpenArticleUrl;
+  const art = getAllItems().find((it) => it.id === aid);
   if (art) {
+    state.pendingOpenArticleId = '';
+    state.pendingOpenArticleUrl = '';
     openReader(art);
-  } else {
-    showToast('Haber akışta bulunamadı');
+  } else if (fallbackUrl && /^https?:\/\//i.test(fallbackUrl)) {
+    state.pendingOpenArticleId = '';
+    state.pendingOpenArticleUrl = '';
+    if (window.KupurAndroid && typeof window.KupurAndroid.openExternal === 'function') {
+      window.KupurAndroid.openExternal(fallbackUrl);
+    } else {
+      window.open(safeHttpUrl(fallbackUrl), '_blank', 'noopener,noreferrer');
+    }
   }
 }
 
-window.__kupurOpenArticleById = (articleId) => {
-  openArticleById(articleId);
+function openArticleById(articleId, fallbackUrl = '') {
+  if (!articleId) {
+    if (fallbackUrl && /^https?:\/\//i.test(fallbackUrl)) {
+      if (window.KupurAndroid && typeof window.KupurAndroid.openExternal === 'function') {
+        window.KupurAndroid.openExternal(fallbackUrl);
+      } else {
+        window.open(safeHttpUrl(fallbackUrl), '_blank', 'noopener,noreferrer');
+      }
+    }
+    return;
+  }
+  const art = getAllItems().find((it) => it.id === articleId);
+  if (art) {
+    state.pendingOpenArticleId = '';
+    state.pendingOpenArticleUrl = '';
+    openReader(art);
+    return;
+  }
+  // Article arrived via push while app was closed — fetch fresh feed and auto-open once loaded
+  state.pendingOpenArticleId = articleId;
+  state.pendingOpenArticleUrl = fallbackUrl || '';
+  showToast('Yeni haber akıştan getiriliyor...');
+  loadFeeds(true, { silent: true }).then(() => {
+    if (state.mode !== 'android') {
+      tryResolvePendingArticleOpen();
+    }
+  });
+}
+
+window.__kupurOpenArticleById = (articleId, fallbackUrl = '') => {
+  openArticleById(articleId, fallbackUrl);
 };
 
 function configureAutoRefreshTimer() {
@@ -1772,6 +1822,7 @@ function applyFeedPayload(payload, prevIds = null, opts = {}) {
 
   renderAll();
   checkNewItemsForTopicAlerts(state.items, true);
+  tryResolvePendingArticleOpen();
   if (showUpdatedToast) {
     if (silent && prevIds) {
       const added = state.items.filter((it) => !prevIds.has(it.id)).length;
@@ -1898,6 +1949,7 @@ async function loadFeeds(forceRefresh = false, opts = {}) {
 
   renderAll();
   checkNewItemsForTopicAlerts(state.items, true);
+  tryResolvePendingArticleOpen();
 
   // In static Web mode (GitHub Pages), also refresh live RSS directly inside the user's browser
   if (state.mode === 'static' && (forceRefresh || isWebLiveCacheStale())) {
@@ -2164,6 +2216,7 @@ async function refreshFeedsInBrowser({ silent = false, prevIds = null } = {}) {
 
   renderAll();
   checkNewItemsForTopicAlerts(state.items, true);
+  tryResolvePendingArticleOpen();
 
   if (!silent) {
     showToast(newlyAdded > 0 ? `${newlyAdded} yeni haber tarayıcıdan güncellendi` : 'Küpür akışı güncel');
@@ -3659,7 +3712,22 @@ function bindEvents() {
   });
 
   $('btn-alert-bg-test')?.addEventListener('click', async () => {
-    requestNativeNotificationPermission();
+    if (state.mode === 'static' && 'Notification' in window && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch {
+        // ignore
+      }
+    } else {
+      requestNativeNotificationPermission();
+    }
+
+    // Ensure subscription state is freshly synchronized before dispatching server test
+    if (!state.pushSubscribed) {
+      await syncPushSubscriptionToWorker();
+      renderAlertDiagnostics();
+    }
+
     if (state.pushSubscribed && WEB_RSS_PROXY) {
       try {
         const res = await fetch(`${WEB_RSS_PROXY}/push/test`, {
@@ -3706,6 +3774,12 @@ function bindEvents() {
     if (window.KupurAndroid && typeof window.KupurAndroid.requestIgnoreBatteryOptimizations === 'function') {
       window.KupurAndroid.requestIgnoreBatteryOptimizations();
       setTimeout(renderAlertDiagnostics, 1500);
+    }
+  });
+
+  $('btn-oem-autostart')?.addEventListener('click', () => {
+    if (window.KupurAndroid && typeof window.KupurAndroid.openOemAutoStartSettings === 'function') {
+      window.KupurAndroid.openOemAutoStartSettings();
     }
   });
 
@@ -3967,12 +4041,15 @@ function bindEvents() {
     });
   }
 
-  // Auto-refresh when returning to the app after idle interval
+  // Auto-refresh & sync background alert inbox when returning to the app
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.autoRefreshMin > 0 && state.lastFetchAtMs > 0) {
-      const elapsedMs = Date.now() - state.lastFetchAtMs;
-      if (elapsedMs >= state.autoRefreshMin * 60 * 1000) {
-        loadFeeds(true, { silent: true });
+    if (!document.hidden) {
+      drainAndroidBackgroundInbox();
+      if (state.autoRefreshMin > 0 && state.lastFetchAtMs > 0) {
+        const elapsedMs = Date.now() - state.lastFetchAtMs;
+        if (elapsedMs >= state.autoRefreshMin * 60 * 1000) {
+          loadFeeds(true, { silent: true });
+        }
       }
     }
   });
@@ -4037,8 +4114,10 @@ function registerServiceWorker() {
       const msg = event.data || {};
       if (msg.type === 'KUPUR_PUSH_RECEIVED' && msg.payload) {
         ingestBackgroundAlertEntry(msg.payload);
-      } else if (msg.type === 'KUPUR_OPEN_ARTICLE' && msg.articleId) {
-        openArticleById(msg.articleId);
+      } else if (msg.type === 'KUPUR_OPEN_ARTICLE' && (msg.articleId || msg.url)) {
+        openArticleById(msg.articleId || '', msg.url || '');
+      } else if (msg.type === 'KUPUR_PUSH_SUB_ROTATED') {
+        syncPushSubscriptionToWorker();
       }
     });
   }
@@ -4060,10 +4139,12 @@ async function init() {
   drainAndroidBackgroundInbox();
   renderAlertsBadge();
   if (state.activeTab === 'top') renderFeed();
-  // Open specific article if launched from a PWA push notification click (?article=...)
-  const launchArticle = new URLSearchParams(window.location.search).get('article');
-  if (launchArticle) {
-    openArticleById(launchArticle);
+  // Open specific article if launched from a PWA push notification click (?article=...&url=...)
+  const launchParams = new URLSearchParams(window.location.search);
+  const launchArticle = launchParams.get('article');
+  const launchUrl = launchParams.get('url') || '';
+  if (launchArticle || launchUrl) {
+    openArticleById(launchArticle || '', launchUrl);
   }
   // Silently check GitHub Releases for a newer KÜPÜR version shortly after boot
   setTimeout(() => checkForAppUpdate(false), 3500);

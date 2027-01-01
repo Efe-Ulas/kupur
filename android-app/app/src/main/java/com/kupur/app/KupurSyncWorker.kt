@@ -3,10 +3,12 @@ package com.kupur.app
 import android.app.job.JobScheduler
 import android.content.Context
 import android.util.Log
+import androidx.core.app.NotificationCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -14,6 +16,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.google.firebase.FirebaseApp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -64,6 +67,8 @@ class KupurSyncWorker(
                     .edit()
                     .putBoolean("work_manager_scheduled", true)
                     .apply()
+                // Also arm Doze-piercing AlarmManager chain when FCM is not yet active
+                KupurAlarmReceiver.scheduleNextAlarm(context.applicationContext, 15L)
             } catch (e: Exception) {
                 Log.e(TAG, "schedulePeriodicSync failed", e)
             }
@@ -81,6 +86,17 @@ class KupurSyncWorker(
                 req
             )
         }
+    }
+
+    override fun getForegroundInfo(): ForegroundInfo {
+        NotificationHelper.ensureChannels(applicationContext)
+        val notif = NotificationCompat.Builder(applicationContext, NotificationHelper.CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_kupur)
+            .setContentTitle("KÜPÜR")
+            .setContentText("Yeni haberler kontrol ediliyor...")
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        return ForegroundInfo(4708, notif)
     }
 
     override fun doWork(): Result {
@@ -110,6 +126,16 @@ class KupurSyncWorker(
             }
             val alertsEnabled = alertsCfg?.optBoolean("enabled", false) ?: false
 
+            // Skip redundant 87-source local polling when FCM server push is confirmed active & synced
+            val fcmReady = try { FirebaseApp.getApps(applicationContext).isNotEmpty() } catch (_: Exception) { false }
+            val fcmSynced = fcmReady && prefs.getBoolean("fcm_synced_ok", false) && !prefs.getString("fcm_token", "").isNullOrBlank()
+
+            if (alertsCfg != null && alertsEnabled && fcmSynced) {
+                recordSyncDiag(prefs, "fcm_aktif", "")
+                checkUpdatesThrottled(prefs)
+                return Result.success()
+            }
+
             val disabledSources = HashSet<String>()
             val dsArr = alertsCfg?.optJSONArray("disabledSources")
             if (dsArr != null) {
@@ -119,7 +145,7 @@ class KupurSyncWorker(
                 }
             }
 
-            if (alertsEnabled && alertsCfg != null) {
+            if (alertsCfg != null && alertsEnabled) {
                 val engine = FeedEngine(applicationContext)
                 val seenIds = loadSeenIds(prefs, engine)
                 val freshItems = engine.fetchRssOnlyForAlerts(disabledSources) { isStopped }
@@ -160,7 +186,8 @@ class KupurSyncWorker(
                                         art.optString("id"),
                                         topicLabel,
                                         art.optString("sourceName", "KÜPÜR"),
-                                        true
+                                        true,
+                                        art.optString("link")
                                     )
                                 ) {
                                     anyDelivered = true
@@ -176,7 +203,8 @@ class KupurSyncWorker(
                                 art.optString("id"),
                                 topicLabel,
                                 art.optString("sourceName", "KÜPÜR"),
-                                true
+                                true,
+                                art.optString("link")
                             )
                         }
                         // Only mark matched items as seen if notification actually succeeded!
@@ -211,9 +239,9 @@ class KupurSyncWorker(
         if (System.currentTimeMillis() - lastCheckMs <= 2L * 60L * 60L * 1000L) return
         prefs.edit().putLong("last_update_check_ms", System.currentTimeMillis()).apply()
         val curVer = try {
-            applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName ?: "1.9.0"
+            applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName ?: "1.9.1"
         } catch (_: Exception) {
-            "1.9.0"
+            "1.9.1"
         }
         val rel = KupurSyncJobService.checkLatestGithubRelease(curVer)
         if (rel.optBoolean("hasUpdate", false)) {

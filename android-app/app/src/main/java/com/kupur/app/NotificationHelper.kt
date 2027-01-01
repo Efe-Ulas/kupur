@@ -21,7 +21,8 @@ import java.util.UUID
 
 /**
  * Shared notification channels, permission checks, monochrome icon notifications,
- * background inbox persistence (synced back to WebView), and Cloudflare FCM registration sync.
+ * seen-ID deduplication, background inbox persistence (synced back to WebView),
+ * and canonical single-deviceId Cloudflare FCM registration sync.
  */
 object NotificationHelper {
     private const val TAG = "KupurNotif"
@@ -55,6 +56,42 @@ object NotificationHelper {
         return permOk && NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
+    fun isArticleSeen(context: Context, articleId: String): Boolean {
+        if (articleId.isBlank()) return false
+        return try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val saved = prefs.getString("seen_ids_json", "[]") ?: "[]"
+            val arr = JSONArray(saved)
+            for (i in 0 until arr.length()) {
+                if (arr.optString(i) == articleId) return true
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun recordSeenId(context: Context, articleId: String) {
+        if (articleId.isBlank()) return
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val saved = prefs.getString("seen_ids_json", "[]") ?: "[]"
+            val arr = try { JSONArray(saved) } catch (_: Exception) { JSONArray() }
+            val list = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i)
+                if (id.isNotBlank()) list.add(id)
+            }
+            list.add(articleId)
+            val trimmed = list.toList().takeLast(2500)
+            val out = JSONArray()
+            for (id in trimmed) out.put(id)
+            prefs.edit().putString("seen_ids_json", out.toString()).apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "recordSeenId failed: ${e.message}")
+        }
+    }
+
     fun postArticleNotification(
         context: Context,
         title: String,
@@ -62,11 +99,12 @@ object NotificationHelper {
         articleId: String,
         topicLabel: String = "",
         sourceName: String = "KÜPÜR",
-        recordInInbox: Boolean = true
+        recordInInbox: Boolean = true,
+        articleUrl: String = ""
     ): Boolean {
         ensureChannels(context)
         if (recordInInbox) {
-            appendBackgroundInbox(context, articleId, body.ifBlank { title }, sourceName, topicLabel)
+            appendBackgroundInbox(context, articleId, body.ifBlank { title }, sourceName, topicLabel, articleUrl)
         }
         if (!canPostNotifications(context)) {
             Log.w(TAG, "Notification skipped: permission/notifications disabled")
@@ -76,6 +114,9 @@ object NotificationHelper {
             val tapIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 if (articleId.isNotBlank()) putExtra("article_id", articleId)
+                if (articleUrl.startsWith("http://") || articleUrl.startsWith("https://")) {
+                    putExtra("article_url", articleUrl)
+                }
             }
             val notifId = if (articleId.isNotBlank()) {
                 (articleId.hashCode() and 0x7FFFFFFF)
@@ -138,7 +179,8 @@ object NotificationHelper {
         articleId: String,
         title: String,
         sourceName: String,
-        topicLabel: String
+        topicLabel: String,
+        articleUrl: String = ""
     ) {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -149,6 +191,7 @@ object NotificationHelper {
                 .put("title", title.take(220))
                 .put("sourceName", sourceName.ifBlank { "KÜPÜR" })
                 .put("topicLabel", topicLabel.ifBlank { "Konu Bildirimi" })
+                .put("url", articleUrl)
                 .put("timestamp", System.currentTimeMillis() / 1000L)
             val out = JSONArray()
             out.put(entry)
@@ -183,42 +226,57 @@ object NotificationHelper {
         return created
     }
 
-    /** Syncs FCM token + saved topic prefs directly to Cloudflare Worker KV (safe to call from background threads). */
+    /** Syncs FCM token + saved topic prefs directly to Cloudflare Worker KV using the single canonical deviceId. */
     fun syncFcmSubscriptionToWorker(context: Context, fcmTokenOverride: String = ""): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val token = fcmTokenOverride.ifBlank { prefs.getString("fcm_token", "") ?: "" }
-        if (token.isBlank()) return false
+        if (token.isBlank()) {
+            prefs.edit().putBoolean("fcm_synced_ok", false).apply()
+            return false
+        }
         val prefsJson = prefs.getString("prefs_json", "") ?: ""
         val cfg = try {
             if (prefsJson.isNotBlank()) JSONObject(prefsJson) else JSONObject().put("enabled", false)
         } catch (_: Exception) {
             JSONObject().put("enabled", false)
         }
+        val enabled = cfg.optBoolean("enabled", false)
+        val deviceId = getOrCreateDeviceId(context)
 
         val payload = JSONObject()
-            .put("deviceId", getOrCreateDeviceId(context))
+            .put("deviceId", deviceId)
             .put("kind", "fcm")
             .put("fcmToken", token)
-            .put("enabled", cfg.optBoolean("enabled", false))
+            .put("enabled", enabled)
             .put("topics", cfg.optJSONArray("topics") ?: JSONArray())
             .put("customKeywords", cfg.optJSONArray("customKeywords") ?: JSONArray())
             .put("disabledSources", cfg.optJSONArray("disabledSources") ?: JSONArray())
 
         return try {
-            val conn = (URL("$PUSH_WORKER_URL/push/subscribe").openConnection() as HttpURLConnection).apply {
+            val endpoint = if (enabled) "$PUSH_WORKER_URL/push/subscribe" else "$PUSH_WORKER_URL/push/unsubscribe"
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 8000
                 readTimeout = 10000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("User-Agent", "KupurAndroid/1.9")
+                setRequestProperty("User-Agent", "KupurAndroid/1.9.1")
             }
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             conn.disconnect()
-            code in 200..299
+            val ok = code in 200..299
+            prefs.edit()
+                .putBoolean("fcm_synced_ok", ok && enabled)
+                .putString("fcm_last_error", if (ok) "" else "HTTP $code")
+                .apply()
+            ok && enabled
         } catch (e: Exception) {
             Log.w(TAG, "FCM worker sync failed: ${e.message}")
+            prefs.edit()
+                .putBoolean("fcm_synced_ok", false)
+                .putString("fcm_last_error", (e.message ?: "Bağlantı hatası").take(140))
+                .apply()
             false
         }
     }

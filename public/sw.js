@@ -1,9 +1,9 @@
-const CACHE_NAME = 'kupur-v21';
+const CACHE_NAME = 'kupur-v22';
 const APP_SHELL = [
   './',
   './index.html',
   './css/app.css?v=15',
-  './js/app.js?v=20',
+  './js/app.js?v=21',
   './data/stock_photos.json',
   './data/topics.json',
   './manifest.webmanifest',
@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-/* ==================== WEB PUSH & NOTIFICATION CLICK ==================== */
+/* ==================== WEB PUSH, SUBSCRIPTION ROTATION & CLICK ==================== */
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'KÜPÜR · Yeni Konu Haberi',
@@ -115,20 +115,40 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data || {};
   const articleId = data.articleId || '';
-  const targetUrl = articleId
-    ? `./?article=${encodeURIComponent(articleId)}`
-    : './';
+  const articleUrl = data.url || '';
+  const params = new URLSearchParams();
+  if (articleId) params.set('article', articleId);
+  if (articleUrl && /^https?:\/\//i.test(articleUrl)) params.set('url', articleUrl);
+  const targetUrl = params.toString() ? `./?${params.toString()}` : './';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if (client.url.startsWith(self.location.origin)) {
           client.focus();
-          client.postMessage({ type: 'KUPUR_OPEN_ARTICLE', articleId, url: data.url || '' });
+          client.postMessage({ type: 'KUPUR_OPEN_ARTICLE', articleId, url: articleUrl });
           return;
         }
       }
       return self.clients.openWindow(targetUrl);
     })
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const opts = event.oldSubscription?.options;
+        if (!opts || !opts.applicationServerKey) return;
+        const fresh = await self.registration.pushManager.subscribe(opts);
+        const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of clientList) {
+          client.postMessage({ type: 'KUPUR_PUSH_SUB_ROTATED', subscription: fresh.toJSON() });
+        }
+      } catch {
+        // will re-sync on next app launch
+      }
+    })()
   );
 });

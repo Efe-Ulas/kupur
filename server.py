@@ -56,7 +56,7 @@ PUBLIC_DIR = ROOT / "public"
 SOURCES_PATH = ROOT / "sources.json"
 CACHE_PATH = PUBLIC_DIR / "data" / "feeds.json"
 ALERTS_PREFS_PATH = ROOT / ".alert_prefs.json"
-APP_VERSION = "1.9.0"
+APP_VERSION = "1.9.1"
 GITHUB_REPO = "Efe-Ulas/kupur"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_MAIN_ZIP_URL = f"https://github.com/{GITHUB_REPO}/archive/refs/heads/main.zip"
@@ -500,8 +500,8 @@ class BultenHandler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
 
         if path == "/api/health":
-            port = self.server.server_address[1]
-            lan_urls = [f"http://{ip}:{port}" for ip in get_lan_ips()]
+            host, port = self.server.server_address[0], self.server.server_address[1]
+            lan_urls = [f"http://{ip}:{port}" for ip in get_lan_ips()] if host in ("0.0.0.0", "::", "") else []
             self._send_json(
                 {
                     "ok": True,
