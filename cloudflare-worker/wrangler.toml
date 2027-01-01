@@ -12,6 +12,10 @@ enabled = true
 [observability.traces]
 enabled = true
 
+# Opsiyonel: Clickbait basliklari ucretsiz Cloudflare Workers AI (Llama 3.1) ile yeniden yazmak icin:
+# [ai]
+# binding = "AI"
+
 # Cloudflare Dashboard -> Workers & Pages -> KV uzerinden "KUPUR_PUSH_KV" olusturup ID'sini asagiya girin
 # [[kv_namespaces]]
 # binding = "KUPUR_PUSH_KV"

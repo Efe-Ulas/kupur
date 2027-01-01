@@ -8,7 +8,7 @@
  * - Local live API + 24/7 static GitHub Pages compatibility
  */
 
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.9.2';
 // Canlı Cloudflare Worker RSS Edge Proxy + Arka Plan Push Sunucusu (0 GitHub Actions cron maliyeti)
 const WEB_RSS_PROXY = 'https://kupur-rss-proxy.efecanaz36.workers.dev';
 

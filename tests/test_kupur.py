@@ -109,10 +109,30 @@ class TestWorkerAndCatalogIntegrity(unittest.TestCase):
     def test_android_fcm_dedup_and_single_device_id(self):
         fcm_kt = (ROOT / "android-app" / "app" / "src" / "main" / "java" / "com" / "kupur" / "app" / "KupurFirebaseMessagingService.kt").read_text(encoding="utf-8")
         self.assertIn("NotificationHelper.isArticleSeen", fcm_kt)
+        self.assertIn("linesJson", fcm_kt)
+        notif_kt = (ROOT / "android-app" / "app" / "src" / "main" / "java" / "com" / "kupur" / "app" / "NotificationHelper.kt").read_text(encoding="utf-8")
+        self.assertIn("InboxStyle", notif_kt)
         app_js = (ROOT / "public" / "js" / "app.js").read_text(encoding="utf-8")
         self.assertIn("window.KupurAndroid.getDeviceId()", app_js)
         self.assertIn("tryResolvePendingArticleOpen", app_js)
         self.assertIn("drainAndroidBackgroundInbox()", app_js)
+
+    def test_no_false_positive_kongre_or_zaman_in_topics(self):
+        data = json.loads((ROOT / "public" / "data" / "topics.json").read_text(encoding="utf-8"))
+        by_id = {t["id"]: t for g in data["groups"] for t in g["topics"]}
+        # "kongre" must not match ABD on a Turkish accounting congress
+        abd_kws = by_id["abd"]["keywords"]
+        self.assertFalse(any(server._kw_match("antalya'da muhasebe kongresi masaya yatırılacak", kw) for kw in abd_kws))
+        self.assertTrue(any(server._kw_match("abd kongresi yeni bütçeyi onayladı", kw) for kw in abd_kws))
+        # "zaman" must not match ekonomi
+        eko_kws = by_id["ekonomi-gecim"]["keywords"]
+        self.assertFalse(any(server._kw_match("her zaman yanınızdayız", kw) for kw in eko_kws))
+        self.assertTrue(any(server._kw_match("emekli maaşına ek zam talebi", kw) for kw in eko_kws))
+
+    def test_worker_clickbait_editorial_pipeline_present(self):
+        worker_js = (ROOT / "cloudflare-worker" / "rss-proxy.js").read_text(encoding="utf-8")
+        for sym in ("isClickbaitHeadline", "fetchArticleLeadText", "rewriteClickbaitWithAi", "curateTopNotifications", "scoreNewsworthiness", "pendingItems"):
+            self.assertIn(sym, worker_js)
 
 
 if __name__ == "__main__":

@@ -43,6 +43,29 @@ class KupurSyncWorker(
             "eu", "war", "g20", "brics", "çedes", "lgbt", "lgbti"
         )
 
+        private val PRIORITY_SOURCES = setOf(
+            "birgun", "evrensel", "sol-haber", "bianet", "sendika-org", "arti-gercek",
+            "t24", "diken", "medyascope", "gazete-oksijen", "cumhuriyet", "aa",
+            "bbc-turkce", "dw-turkce", "euronews-tr", "el-yazmalari", "top-parti",
+            "mor-dayanisma", "ozgurlukcu-genclik", "kampus-cadilari", "her-yer-cocuk",
+            "ekmek-ve-onur", "yol-erenleri", "the-guardian", "nytimes", "ft", "economist"
+        )
+
+        private val HIGH_IMPACT_RE = Regex(
+            "(son dakika|grev|iş bıraktı|iş bırakma|tutuklandı|gözaltına alındı|istifa|saldırı|ateşkes|işgal|facia|iş cinayeti|rekor|anayasa mahkemesi|aym|kayyım|kayyum|yasaklandı|protesto|eylem|enflasyon|asgari ücret|faiz kararı|deprem|seçim|cezaevi|tahliye|direniş)",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val CLICKBAIT_RE = Regex(
+            "(^(?:bir|o|bu)\\s+(?:ilçede|ilde|şehirde|bakanlık|kurumda|ünlü|isim)\\b|\\bo ilde\\b|\\bo ilçede\\b|\\bbakın kim\\b|\\bişte o\\b|\\bbelli oldu\\s*[!:.]*$|\\bnetleşti\\s*[!:.]*$|\\baçıklandı\\s*[!:.]*$|\\bortaya çıktı\\s*[!:.]*$|\\bflaş gelişme\\b|\\bşok karar\\b|\\bbomba iddia\\b|\\.\\.\\.\\s*$|\\?\\s*$)",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val LOW_VALUE_RE = Regex(
+            "(masaya yatırılacak|açılış töreni|ziyaret etti|teşekkür etti|hava durumu|burç|süper lig|transfer|magazin|panel düzenlendi|sempozyum)",
+            RegexOption.IGNORE_CASE
+        )
+
         fun schedulePeriodicSync(context: Context) {
             try {
                 // Cancel legacy heavy JobScheduler job so only WorkManager runs
@@ -175,40 +198,48 @@ class KupurSyncWorker(
                 if (matched.isNotEmpty()) {
                     val canNotify = NotificationHelper.canPostNotifications(applicationContext)
                     if (canNotify) {
-                        var anyDelivered = false
-                        if (matched.size <= 2) {
-                            for ((topicLabel, art) in matched) {
-                                val title = art.optString("titleTr").ifBlank { art.optString("title") }
-                                if (NotificationHelper.postArticleNotification(
-                                        applicationContext,
-                                        "$topicLabel · ${art.optString("sourceName", "KÜPÜR")}",
-                                        title,
-                                        art.optString("id"),
-                                        topicLabel,
-                                        art.optString("sourceName", "KÜPÜR"),
-                                        true,
-                                        art.optString("link")
-                                    )
-                                ) {
-                                    anyDelivered = true
-                                }
+                        val curated = matched
+                            .map { (lbl, art) -> Triple(lbl, art, scoreItem(art)) }
+                            .filter { it.third >= -10 }
+                            .sortedByDescending { it.third }
+                            .distinctBy { it.second.optString("sourceId") }
+                            .take(3)
+                            .mapNotNull { (lbl, art, _) ->
+                                val headline = resolveClearHeadline(art)
+                                if (headline.isBlank()) null else Triple(lbl, art, headline)
                             }
-                        } else {
-                            val (topicLabel, art) = matched[0]
-                            val title = art.optString("titleTr").ifBlank { art.optString("title") }
+
+                        var anyDelivered = false
+                        if (curated.size == 1) {
+                            val (topicLabel, art, headline) = curated[0]
                             anyDelivered = NotificationHelper.postArticleNotification(
                                 applicationContext,
-                                "KÜPÜR · ${matched.size} yeni konu haberi",
-                                "$topicLabel: $title (+${matched.size - 1} haber daha)",
+                                "$topicLabel · ${art.optString("sourceName", "KÜPÜR")}",
+                                headline,
                                 art.optString("id"),
                                 topicLabel,
                                 art.optString("sourceName", "KÜPÜR"),
                                 true,
                                 art.optString("link")
                             )
+                        } else if (curated.size > 1) {
+                            val (topicLabel, art, leadHeadline) = curated[0]
+                            val lines = curated.map { (_, a, h) -> "• $h (${a.optString("sourceName", "KÜPÜR")})" }
+                            val extra = (matched.size - curated.size).coerceAtLeast(0)
+                            anyDelivered = NotificationHelper.postArticleNotification(
+                                applicationContext,
+                                "KÜPÜR · Gündemden ${curated.size} Öne Çıkan",
+                                leadHeadline,
+                                art.optString("id"),
+                                topicLabel,
+                                art.optString("sourceName", "KÜPÜR"),
+                                true,
+                                art.optString("link"),
+                                lines,
+                                extra
+                            )
                         }
-                        // Only mark matched items as seen if notification actually succeeded!
-                        if (anyDelivered) {
+                        if (anyDelivered || curated.isEmpty()) {
                             for ((_, art) in matched) {
                                 val id = art.optString("id")
                                 if (id.isNotBlank()) seenIds.add(id)
@@ -239,9 +270,9 @@ class KupurSyncWorker(
         if (System.currentTimeMillis() - lastCheckMs <= 2L * 60L * 60L * 1000L) return
         prefs.edit().putLong("last_update_check_ms", System.currentTimeMillis()).apply()
         val curVer = try {
-            applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName ?: "1.9.1"
+            applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName ?: "1.9.2"
         } catch (_: Exception) {
-            "1.9.1"
+            "1.9.2"
         }
         val rel = KupurSyncJobService.checkLatestGithubRelease(curVer)
         if (rel.optBoolean("hasUpdate", false)) {
@@ -297,6 +328,31 @@ class KupurSyncWorker(
             .putString("last_sync_status", status)
             .putString("last_sync_error", err.take(200))
             .apply()
+    }
+
+    private fun scoreItem(art: JSONObject): Int {
+        val title = art.optString("titleTr").ifBlank { art.optString("title") }
+        val hay = "$title ${art.optString("summary")}"
+        var sc = 20
+        if (PRIORITY_SOURCES.contains(art.optString("sourceId"))) sc += 32
+        if (art.optString("tab") == "top") sc += 26
+        if (HIGH_IMPACT_RE.containsMatchIn(title)) sc += 30
+        if (LOW_VALUE_RE.containsMatchIn(hay)) sc -= 45
+        if (CLICKBAIT_RE.containsMatchIn(title)) sc -= 32
+        return sc
+    }
+
+    private fun resolveClearHeadline(art: JSONObject): String {
+        val title = art.optString("titleTr").ifBlank { art.optString("title") }.trim()
+        if (!CLICKBAIT_RE.containsMatchIn(title)) return title
+        val summary = art.optString("summaryTr").ifBlank { art.optString("summary") }.trim()
+        if (summary.length >= 30 && !LOW_VALUE_RE.containsMatchIn(summary)) {
+            val firstSentence = summary.split(Regex("(?<=[.!?])\\s+")).firstOrNull { it.length >= 28 && !CLICKBAIT_RE.containsMatchIn(it) }
+            if (!firstSentence.isNullOrBlank()) {
+                return if (firstSentence.length > 118) firstSentence.take(115).substringBeforeLast(" ") + "…" else firstSentence
+            }
+        }
+        return if (HIGH_IMPACT_RE.containsMatchIn(title)) title else ""
     }
 
     private fun kwMatches(hayLower: String, kwRaw: String): Boolean {

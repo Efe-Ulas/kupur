@@ -100,7 +100,9 @@ object NotificationHelper {
         topicLabel: String = "",
         sourceName: String = "KÜPÜR",
         recordInInbox: Boolean = true,
-        articleUrl: String = ""
+        articleUrl: String = "",
+        lines: List<String> = emptyList(),
+        extraCount: Int = 0
     ): Boolean {
         ensureChannels(context)
         if (recordInInbox) {
@@ -131,12 +133,26 @@ object NotificationHelper {
             )
             val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_stat_kupur)
-                .setContentTitle(title.take(100))
-                .setContentText(body.take(180))
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(360)))
+                .setContentTitle(title.take(110))
+                .setContentText(body.take(200))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(pi)
+
+            if (lines.size > 1) {
+                val inboxStyle = NotificationCompat.InboxStyle()
+                    .setBigContentTitle(title.take(110))
+                for (ln in lines.take(4)) {
+                    if (ln.isNotBlank()) inboxStyle.addLine(ln.take(160))
+                }
+                if (extraCount > 0) {
+                    inboxStyle.setSummaryText("+$extraCount haber daha · KÜPÜR")
+                }
+                builder.setStyle(inboxStyle)
+            } else {
+                builder.setStyle(NotificationCompat.BigTextStyle().bigText(body.take(360)))
+            }
+
             NotificationManagerCompat.from(context).notify(notifId, builder.build())
             true
         } catch (e: Exception) {
@@ -260,7 +276,7 @@ object NotificationHelper {
                 readTimeout = 10000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("User-Agent", "KupurAndroid/1.9.1")
+                setRequestProperty("User-Agent", "KupurAndroid/1.9.2")
             }
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode

@@ -13,13 +13,34 @@
  * - Secret (Android FCM için): FCM_SERVICE_ACCOUNT_JSON
  */
 
-const WORKER_VERSION = "1.9.1";
+const WORKER_VERSION = "1.9.2";
 const SOURCES_MANIFEST_URL =
   "https://raw.githubusercontent.com/Efe-Ulas/kupur/main/sources.json";
 const MAX_FEEDS_PER_CRON_BATCH = 28;
 const MAX_CRON_FETCH_BUDGET = 42;
 const MAX_SEEN_IDS = 2500;
 const CRON_STATE_KEY = "state:cron";
+
+const PRIORITY_SOURCES = new Set([
+  "birgun", "evrensel", "sol-haber", "bianet", "sendika-org", "arti-gercek",
+  "t24", "diken", "medyascope", "gazete-oksijen", "cumhuriyet", "aa",
+  "bbc-turkce", "dw-turkce", "euronews-tr", "el-yazmalari", "top-parti",
+  "mor-dayanisma", "ozgurlukcu-genclik", "kampus-cadilari", "her-yer-cocuk",
+  "ekmek-ve-onur", "yol-erenleri", "the-guardian", "nytimes", "ft", "economist",
+  "jacobin", "umut-sen", "deniz-iscileri", "disk", "kesk",
+]);
+
+const HIGH_IMPACT_RE =
+  /(son dakika|grev|iş bıraktı|iş bırakma|tutuklandı|gözaltına alındı|istifa|suikast|saldırı|hava saldırısı|ateşkes|işgal|facia|iş cinayeti|rekor|anayasa mahkemesi|aym|aihm|kayyım|kayyum|yasaklandı|kapatıldı|protesto|eylem|olağanüstü|enflasyon|asgari ücret|faiz kararı|deprem|seçim|yasa teklifi|cezaevi|tahliye|direniş)/i;
+
+const LOW_VALUE_FILLER_RE =
+  /(masaya yatırılacak|açılış töreni|ziyaret etti|teşekkür etti|bir araya geldi|plaket verdi|hava durumu|burç|astroloji|süper lig|transfer|gol attı|maç özeti|magazin|dizi fragman|şampiyonluk|kura çekimi|panel düzenlendi|sempozyum|fuarı açıldı)/i;
+
+const CLICKBAIT_RE =
+  /(^(?:bir|o|bu)\s+(?:ilçede|ilde|şehirde|bakanlık|kurumda|ünlü|isim|partide|ülkede)\b|\bo ilde\b|\bo ilçede\b|\bbakın kim\b|\bbakın ne\b|\bişte o\b|\bişte detay|\bbelli oldu\s*[!:.]*$|\bnetleşti\s*[!:.]*$|\baçıklandı\s*[!:.]*$|\bduyuruldu\s*[!:.]*$|\bortaya çıktı\s*[!:.]*$|\bflaş gelişme\b|\bşok karar\b|\bbomba iddia\b|\bherkes bunu konuşuyor\b|\bherkesi şaşırttı\b|\baman dikkat\b|\.\.\.\s*$|\?\s*$)/i;
+
+const EMPTY_SPECULATION_RE =
+  /(henüz resmi açıklama yok|iddia ediliyor|kulislerde konuşuluyor|sosyal medyada gündem oldu|merak konusu oldu|net bir tarih verilmedi|resmi olarak doğrulanmadı)/i;
 
 const ALLOWED_ORIGINS = new Set([
   "https://efe-ulas.github.io",
@@ -370,6 +391,8 @@ async function sendFcmPush(sub, payloadObj, env) {
           topicLabel: String(payloadObj.topicLabel || ""),
           sourceName: String(payloadObj.sourceName || "KÜPÜR"),
           url: String(payloadObj.url || ""),
+          linesJson: JSON.stringify(Array.isArray(payloadObj.lines) ? payloadObj.lines.slice(0, 4) : []),
+          extraCount: String(Number(payloadObj.extraCount || 0)),
           timestamp: String(payloadObj.timestamp || Math.floor(Date.now() / 1000)),
         },
       },
@@ -466,23 +489,261 @@ function kwMatches(hayLower, kwRaw) {
   return new RegExp(`${left}${escaped}${right}`, "i").test(hayLower);
 }
 
-function matchItemToSubscriber(item, sub) {
-  if (!sub.enabled) return "";
-  const disabled = new Set(Array.isArray(sub.disabledSources) ? sub.disabledSources : []);
-  if (disabled.has(item.sourceId)) return "";
+function isClickbaitHeadline(title) {
+  const t = String(title || "").trim();
+  if (!t) return true;
+  if (CLICKBAIT_RE.test(t)) return true;
+  // Short vague headline with colon teaser like "Emekliye zam: Son dakika..."
+  if (t.length < 28 && /[:!?]$/.test(t)) return true;
+  return false;
+}
 
-  const hay = `${item.title || ""} ${item.summary || ""} ${item.sourceName || ""}`.toLocaleLowerCase("tr-TR");
+function scoreNewsworthiness(item, titleMatched) {
+  const title = String(item.title || "");
+  const hay = `${title} ${item.summary || ""}`;
+  let score = 20;
+  if (PRIORITY_SOURCES.has(item.sourceId)) score += 32;
+  if (item.tab === "top") score += 26;
+  if (titleMatched) score += 18;
+  if (HIGH_IMPACT_RE.test(title)) score += 30;
+  else if (HIGH_IMPACT_RE.test(hay)) score += 14;
+  if (/\d/.test(title)) score += 6; // concrete numbers/dates/percentages
+  if (LOW_VALUE_FILLER_RE.test(hay)) score -= 45;
+  if (isClickbaitHeadline(title)) score -= 32;
+  return score;
+}
+
+function matchItemToSubscriber(item, sub) {
+  if (!sub.enabled) return null;
+  const disabled = new Set(Array.isArray(sub.disabledSources) ? sub.disabledSources : []);
+  if (disabled.has(item.sourceId)) return null;
+
+  const titleLower = String(item.title || "").toLocaleLowerCase("tr-TR");
+  const fullLower = `${titleLower} ${String(item.summary || "").toLocaleLowerCase("tr-TR")} ${String(item.sourceName || "").toLocaleLowerCase("tr-TR")}`;
+
   for (const t of Array.isArray(sub.topics) ? sub.topics : []) {
-    if (t.id === "top-alanlar" && item.tab === "top") return t.label || "TÖP & Alanlar";
-    for (const kw of Array.isArray(t.keywords) ? t.keywords : []) {
-      if (kwMatches(hay, kw)) return t.label || t.id;
+    if (t.id === "top-alanlar" && item.tab === "top") {
+      return { topicLabel: t.label || "TÖP & Alanlar", titleMatched: true };
+    }
+    const kws = Array.isArray(t.keywords) ? t.keywords : [];
+    if (kws.some((kw) => kwMatches(titleLower, kw))) {
+      return { topicLabel: t.label || t.id, titleMatched: true };
+    }
+    if (kws.some((kw) => kwMatches(fullLower, kw))) {
+      return { topicLabel: t.label || t.id, titleMatched: false };
     }
   }
   for (const ck of Array.isArray(sub.customKeywords) ? sub.customKeywords : []) {
     const clean = String(ck || "").trim();
-    if (clean.length >= 2 && kwMatches(hay, clean)) return `#${clean}`;
+    if (clean.length >= 2) {
+      if (kwMatches(titleLower, clean)) return { topicLabel: `#${clean}`, titleMatched: true };
+      if (kwMatches(fullLower, clean)) return { topicLabel: `#${clean}`, titleMatched: false };
+    }
   }
-  return "";
+  return null;
+}
+
+async function fetchArticleLeadText(articleUrl) {
+  if (!articleUrl || !/^https?:\/\//i.test(articleUrl) || articleUrl.includes("news.google.com")) {
+    return "";
+  }
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    const resp = await fetch(articleUrl, {
+      signal: ctrl.signal,
+      redirect: "follow",
+      headers: {
+        "User-Agent": `Mozilla/5.0 (compatible; KupurEditorialBot/${WORKER_VERSION})`,
+        "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.7",
+      },
+    }).finally(() => clearTimeout(timer));
+    if (!resp.ok) return "";
+    const html = (await resp.text()).slice(0, 65000);
+
+    const parts = [];
+    const ogDesc =
+      html.match(/<meta[^>]+(?:property|name)=["'](?:og:description|description|twitter:description)["'][^>]+content=["']([^"']+)["']/i) ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:description|description|twitter:description)["']/i);
+    if (ogDesc && ogDesc[1]) {
+      const d = decodeBasicEntities(ogDesc[1]);
+      if (d.length >= 30) parts.push(d);
+    }
+
+    const cleaned = html.replace(/<(script|style|noscript|nav|footer|header|aside|form|svg)[^>]*>[\s\S]*?<\/\1>/gi, " ");
+    const pRx = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+    let m;
+    while ((m = pRx.exec(cleaned)) !== null && parts.length < 4) {
+      const txt = decodeBasicEntities(m[1]);
+      if (txt.length >= 45 && !/(çerez|abone ol|whatsapp|tüm hakları|giriş yap)/i.test(txt)) {
+        if (!parts.some((p) => p.slice(0, 40) === txt.slice(0, 40))) {
+          parts.push(txt);
+        }
+      }
+    }
+    return parts.join(" ").slice(0, 900);
+  } catch {
+    return "";
+  }
+}
+
+function deterministicDeclickbait(item, leadText) {
+  const combined = `${leadText || ""} ${item.summary || ""}`.trim();
+  if (!combined) {
+    // No body content available to verify vague clickbait -> discard if low impact
+    return { important: HIGH_IMPACT_RE.test(item.title || ""), headline: item.title };
+  }
+  if (EMPTY_SPECULATION_RE.test(combined) || LOW_VALUE_FILLER_RE.test(combined)) {
+    return { important: false, headline: "" };
+  }
+
+  // Split into factual sentences and pick the clearest informative sentence
+  const sentences = combined
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 28 && !isClickbaitHeadline(s) && !EMPTY_SPECULATION_RE.test(s));
+
+  if (!sentences.length) {
+    return { important: HIGH_IMPACT_RE.test(combined), headline: item.title };
+  }
+
+  // Prefer sentence containing concrete facts (proper noun / number / impact keyword)
+  let best = sentences[0];
+  let bestScore = -1;
+  for (const s of sentences.slice(0, 4)) {
+    let sc = 0;
+    if (HIGH_IMPACT_RE.test(s)) sc += 20;
+    if (/\d/.test(s)) sc += 10;
+    if (s.length >= 38 && s.length <= 135) sc += 12;
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = s;
+    }
+  }
+
+  // Trim cleanly to notification headline length (~115 chars)
+  let clean = best.replace(/\s+/g, " ").trim();
+  if (clean.length > 118) {
+    clean = clean.slice(0, 115).replace(/\s+\S*$/, "") + "…";
+  }
+  const isImportant =
+    HIGH_IMPACT_RE.test(`${item.title} ${clean}`) ||
+    PRIORITY_SOURCES.has(item.sourceId) ||
+    item.tab === "top" ||
+    /\d/.test(clean);
+  return { important: isImportant, headline: clean };
+}
+
+async function rewriteClickbaitWithAi(item, leadText, env) {
+  const prompt = [
+    "Sen bağımsız bir haber editörüsün. Aşağıdaki haberin başlığı tık tuzağı (clickbait) veya belirsiz olabilir.",
+    "Haberin içeriğini oku:",
+    "- Eğer haber önemsiz, boş spekülasyon, yerel rutin/magazin/spor ise ONLY şu JSON'u dön: {\"important\":false,\"headline\":\"\"}",
+    "- Eğer haber kamusal açıdan önemliyse, tıklamaya gerek bırakmadan olayı, yeri/kişiyi/rakamı net açıklayan en fazla 110 karakterlik Türkçe tek satır manşet yaz ve ONLY şu JSON'u dön: {\"important\":true,\"headline\":\"...\"}",
+    `Başlık: ${item.title}`,
+    `Kaynak: ${item.sourceName}`,
+    `İçerik: ${(leadText || item.summary || "").slice(0, 750)}`,
+  ].join("\n");
+
+  // 1. Cloudflare Workers AI binding (free 10k neurons/day, zero external API key)
+  if (env.AI && typeof env.AI.run === "function") {
+    try {
+      const res = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast", {
+        messages: [
+          { role: "system", content: "Yalnızca geçerli JSON döndür." },
+          { role: "user", content: prompt },
+        ],
+        max_tokens: 120,
+      });
+      const txt = String(res?.response || "").trim();
+      const m = txt.match(/\{[\s\S]*\}/);
+      if (m) {
+        const parsed = JSON.parse(m[0]);
+        if (typeof parsed.important === "boolean") {
+          return {
+            important: parsed.important,
+            headline: String(parsed.headline || "").trim().slice(0, 120),
+          };
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 2. Optional Gemini API key
+  if (env.GEMINI_API_KEY) {
+    try {
+      const gUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+      const r = await fetch(gUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: "application/json", maxOutputTokens: 120 },
+        }),
+      });
+      if (r.ok) {
+        const data = await r.json();
+        const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const m = txt.match(/\{[\s\S]*\}/);
+        if (m) {
+          const parsed = JSON.parse(m[0]);
+          if (typeof parsed.important === "boolean") {
+            return {
+              important: parsed.important,
+              headline: String(parsed.headline || "").trim().slice(0, 120),
+            };
+          }
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  return deterministicDeclickbait(item, leadText);
+}
+
+async function curateTopNotifications(candidates, env, getBudgetLeft, consumeBudget) {
+  // Sort by editorial impact score descending
+  const ranked = [...candidates].sort((a, b) => b.score - a.score);
+  const picked = [];
+  const usedSources = new Set();
+
+  for (const cand of ranked) {
+    if (picked.length >= 3) break;
+    // Skip clearly low-value local press fillers when stronger news exists
+    if (cand.score < 5 && picked.length > 0) continue;
+    if (cand.score < -10) continue;
+    // Prefer source diversity (at most 1 headline per source in a 3-item digest)
+    if (usedSources.has(cand.item.sourceId) && ranked.length > 3) continue;
+
+    let finalHeadline = cand.item.title;
+    if (isClickbaitHeadline(cand.item.title)) {
+      let leadText = cand.item.summary || "";
+      if (getBudgetLeft() > 2) {
+        consumeBudget();
+        const fetchedLead = await fetchArticleLeadText(cand.item.link);
+        if (fetchedLead) leadText = fetchedLead;
+      }
+      const verdict = await rewriteClickbaitWithAi(cand.item, leadText, env);
+      if (!verdict.important || !verdict.headline) {
+        // Clickbait had no real news value -> skip!
+        continue;
+      }
+      finalHeadline = verdict.headline;
+    }
+
+    usedSources.add(cand.item.sourceId);
+    picked.push({
+      ...cand,
+      displayHeadline: finalHeadline,
+    });
+  }
+
+  return picked;
 }
 
 async function listSubscribers(kv) {
@@ -514,13 +775,14 @@ async function loadCronState(kv) {
         batchCursor: Number(parsed.batchCursor || 0) || 0,
         bootstrappedBatches: Array.isArray(parsed.bootstrappedBatches) ? parsed.bootstrappedBatches : [],
         seenIds: Array.isArray(parsed.seenIds) ? parsed.seenIds : [],
+        pendingItems: Array.isArray(parsed.pendingItems) ? parsed.pendingItems : [],
         lastCron: parsed.lastCron || null,
       };
     }
   } catch {
     // start clean
   }
-  return { batchCursor: 0, bootstrappedBatches: [], seenIds: [], lastCron: null };
+  return { batchCursor: 0, bootstrappedBatches: [], seenIds: [], pendingItems: [], lastCron: null };
 }
 
 async function runScheduledPushScan(env) {
@@ -606,37 +868,80 @@ async function runScheduledPushScan(env) {
   let deliveries = 0;
   let deliveryErrors = 0;
 
+  // Accumulate new items across the 3 rotating 5-minute batches so users receive ONE crisp,
+  // curated, anti-clickbait digest per 15-minute cycle instead of noisy 5-minute alerts.
+  const combinedPool = [...cronState.pendingItems];
   if (!isBatchBootstrap && newItems.length > 0) {
+    combinedPool.push(...newItems);
+  }
+
+  const isCycleEnd = batchIdx === totalBatches - 1;
+  const hasUltraBreaking =
+    !isBatchBootstrap &&
+    newItems.some((it) => PRIORITY_SOURCES.has(it.sourceId) && HIGH_IMPACT_RE.test(it.title) && !isClickbaitHeadline(it.title));
+
+  let remainingPending = combinedPool.slice(-140);
+
+  if ((isCycleEnd || hasUltraBreaking) && combinedPool.length > 0) {
+    const itemsToDispatch = isCycleEnd ? combinedPool : newItems.filter((it) => PRIORITY_SOURCES.has(it.sourceId) && HIGH_IMPACT_RE.test(it.title));
+    const dispatchedIds = new Set(itemsToDispatch.map((it) => it.id));
+
     for (const sub of subs) {
       const matched = [];
-      for (const it of newItems) {
-        const topicLabel = matchItemToSubscriber(it, sub);
-        if (topicLabel) matched.push({ topicLabel, item: it });
+      for (const it of itemsToDispatch) {
+        const hit = matchItemToSubscriber(it, sub);
+        if (hit) {
+          matched.push({
+            topicLabel: hit.topicLabel,
+            item: it,
+            score: scoreNewsworthiness(it, hit.titleMatched),
+          });
+        }
       }
       if (!matched.length) continue;
 
-      const payload =
-        matched.length === 1
-          ? {
-              title: `${matched[0].topicLabel} · ${matched[0].item.sourceName}`,
-              body: matched[0].item.title,
-              articleId: matched[0].item.id,
-              topicLabel: matched[0].topicLabel,
-              sourceName: matched[0].item.sourceName,
-              url: matched[0].item.link,
-              timestamp: matched[0].item.timestamp,
-            }
-          : {
-              title: `KÜPÜR · ${matched.length} yeni konu haberi`,
-              body: `${matched[0].topicLabel}: ${matched[0].item.title} (+${matched.length - 1} haber daha)`,
-              articleId: matched[0].item.id,
-              topicLabel: matched[0].topicLabel,
-              sourceName: matched[0].item.sourceName,
-              url: matched[0].item.link,
-              timestamp: matched[0].item.timestamp,
-            };
+      const curated = await curateTopNotifications(
+        matched,
+        env,
+        () => MAX_CRON_FETCH_BUDGET - fetchCount,
+        () => {
+          fetchCount++;
+        }
+      );
+      if (!curated.length) continue;
+
+      const lead = curated[0];
+      const extraCount = Math.max(0, matched.length - curated.length);
+      let payload;
+      if (curated.length === 1) {
+        payload = {
+          title: `${lead.topicLabel} · ${lead.item.sourceName}`,
+          body: lead.displayHeadline,
+          articleId: lead.item.id,
+          topicLabel: lead.topicLabel,
+          sourceName: lead.item.sourceName,
+          url: lead.item.link,
+          lines: [],
+          extraCount,
+          timestamp: lead.item.timestamp,
+        };
+      } else {
+        const lines = curated.map((c) => `• ${c.displayHeadline} (${c.item.sourceName})`);
+        payload = {
+          title: `KÜPÜR · Gündemden ${curated.length} Öne Çıkan`,
+          body: lead.displayHeadline,
+          articleId: lead.item.id,
+          topicLabel: lead.topicLabel,
+          sourceName: lead.item.sourceName,
+          url: lead.item.link,
+          lines,
+          extraCount,
+          timestamp: lead.item.timestamp,
+        };
+      }
 
       try {
+        fetchCount++;
         const res = await deliverPushToSubscriber(sub, payload, env);
         if (res.ok) {
           deliveries++;
@@ -650,6 +955,10 @@ async function runScheduledPushScan(env) {
         deliveryErrors++;
       }
     }
+
+    remainingPending = isCycleEnd
+      ? []
+      : combinedPool.filter((it) => !dispatchedIds.has(it.id)).slice(-140);
   }
 
   const summary = {
@@ -658,6 +967,7 @@ async function runScheduledPushScan(env) {
     bootstrapped: isBatchBootstrap,
     fetchedFeeds: batchSources.length,
     newItems: newItems.length,
+    pendingBuffered: remainingPending.length,
     subscribers: subs.length,
     deliveries,
     deliveryErrors,
@@ -670,6 +980,7 @@ async function runScheduledPushScan(env) {
       batchCursor: (batchIdx + 1) % totalBatches,
       bootstrappedBatches: Array.from(bootstrappedSet),
       seenIds: Array.from(seenSet).slice(-MAX_SEEN_IDS),
+      pendingItems: remainingPending,
       lastCron: summary,
     })
   );
@@ -709,6 +1020,7 @@ export default {
           kvConfigured: Boolean(env.KUPUR_PUSH_KV),
           vapidConfigured: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
           fcmConfigured: Boolean(env.FCM_SERVICE_ACCOUNT_JSON),
+          aiConfigured: Boolean(env.AI || env.GEMINI_API_KEY),
         },
         vapidPublicKey: env.VAPID_PUBLIC_KEY || "",
         lastCron,

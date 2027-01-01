@@ -1,9 +1,9 @@
-const CACHE_NAME = 'kupur-v22';
+const CACHE_NAME = 'kupur-v23';
 const APP_SHELL = [
   './',
   './index.html',
   './css/app.css?v=15',
-  './js/app.js?v=21',
+  './js/app.js?v=22',
   './data/stock_photos.json',
   './data/topics.json',
   './manifest.webmanifest',
@@ -90,8 +90,12 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const bodyLines = Array.isArray(payload.lines) && payload.lines.length > 1
+    ? payload.lines.join('\n')
+    : (payload.body || '');
+
   const showPromise = self.registration.showNotification(payload.title || 'KÜPÜR', {
-    body: payload.body || '',
+    body: bodyLines,
     icon: './icons/icon-192.png',
     badge: './icons/icon-192.png',
     tag: payload.articleId ? `kupur-${payload.articleId}` : 'kupur-topic-alert',
