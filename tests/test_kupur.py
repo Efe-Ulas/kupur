@@ -528,7 +528,36 @@ class TestSmartArchiveRecoveryEngine(unittest.TestCase):
         self.assertIn("buildArchiveOpenUrl", app_js)
         self.assertIn("isPartialReaderContent", app_js)
         self.assertIn("normalizeRecoveryCompleteness", app_js)
+        self.assertIn("parseHtmlListingInBrowser", app_js)
         self.assertIn("art.tab === 'dunya'", app_js)
+
+    def test_utf8_url_encoding_and_html_listing_parser(self):
+        encoded = fetcher._encode_url_for_urllib(
+            "https://www.dw.com/tr/almanya-da-2027-de-maaş-ve-aile-yardımlarında/a-75341219"
+        )
+        self.assertIn("maa%C5%9F", encoded)
+        self.assertTrue(encoded.isascii())
+
+        sample_html = """
+        <html><body>
+          <nav><a href="/kategori/gundem">Gündem Haberleri ve Dosyalar</a></nav>
+          <a href="javascript:;">' + data[i].city_name + '</a>
+          <a href="/2027/01/trump-1954-tarihli-komunist-kontrol-yasasini-raftan-indirdi-759366">
+            <img src="https://sendika.org/img/a.jpg" />
+            Trump, 1954 tarihli Komünist Kontrol Yasası'nı raftan indirdi
+          </a>
+          <a href="/2027/01/isciler-grev-cadirinda-bulustu-759367">İşçiler grev çadırında bir araya geldi 01.01.2027 14:14</a>
+        </body></html>
+        """
+        src = {"id": "sendika-org", "name": "Sendika.Org", "tab": "sol", "tag": "Emek & Direniş", "lang": "tr"}
+        items = fetcher._parse_html_listing(sample_html, "https://sendika.org/", src)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(
+            items[0]["link"],
+            "https://sendika.org/2027/01/trump-1954-tarihli-komunist-kontrol-yasasini-raftan-indirdi-759366",
+        )
+        self.assertNotIn("01.01.2027", items[1]["title"])
+        self.assertEqual(items[0]["image"], "https://sendika.org/img/a.jpg")
         index_html = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="reader-open-archive-btn"', index_html)
         self.assertIn('target="_blank" rel="noopener noreferrer"', index_html)

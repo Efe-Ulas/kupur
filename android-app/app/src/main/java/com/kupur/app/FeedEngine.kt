@@ -8,9 +8,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.StringReader
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -20,6 +22,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.zip.GZIPInputStream
 
 /**
  * Standalone Android RSS / Atom / YouTube aggregator + HD image upgrader + Turkish translator.
@@ -28,7 +31,7 @@ import java.util.concurrent.Future
 class FeedEngine(private val context: Context) {
 
     companion object {
-        private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 KupurApp/1.6"
+        private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private const val CACHE_FILE = "feeds_cache.json"
         private const val IMAGE_CACHE_FILE = "images_cache.json"
         private const val CACHE_TTL_MS = 10 * 60 * 1000L
@@ -582,11 +585,18 @@ class FeedEngine(private val context: Context) {
         var err = ""
         for (u in filteredUrls) {
             try {
-                val xml = httpGetText(u, 6000)
-                val parsed = if (u.contains("resmigazete.gov.tr") && xml.take(1000).contains("<html", ignoreCase = true)) {
-                    parseResmiGazeteHtml(xml, src)
-                } else {
-                    parseFeedXml(xml, src, u)
+                val xml = httpGetText(u, 6500)
+                val parsed = when {
+                    u.contains("resmigazete.gov.tr") && xml.take(1000).contains("<html", ignoreCase = true) ->
+                        parseResmiGazeteHtml(xml, src)
+                    src.optBoolean("htmlListing", false) && !u.contains("news.google.com") && xml.take(2000).contains("<html", ignoreCase = true) ->
+                        parseHtmlListing(xml, u, src)
+                    else -> {
+                        val p = parseFeedXml(xml, src, u)
+                        if (p.isEmpty() && !isTop && !u.contains("news.google.com") && xml.take(2000).contains("<html", ignoreCase = true)) {
+                            parseHtmlListing(xml, u, src)
+                        } else p
+                    }
                 }
                 if (parsed.isNotEmpty()) {
                     if (isTop) {
@@ -660,20 +670,105 @@ class FeedEngine(private val context: Context) {
         return finalItems to status
     }
 
+    private fun encodeUrlSafe(raw: String): String {
+        return try {
+            val u = URL(raw.trim())
+            URI(u.protocol, u.userInfo, u.host, u.port, u.path, u.query, null).toASCIIString()
+        } catch (_: Exception) {
+            raw.trim()
+        }
+    }
+
     private fun httpGetText(urlStr: String, timeoutMs: Int): String {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        val safeUrl = encodeUrlSafe(urlStr)
+        val conn = (URL(safeUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = timeoutMs.coerceAtMost(5000)
             readTimeout = timeoutMs
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", UA)
-            setRequestProperty("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html, */*")
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,application/rss+xml,application/atom+xml,*/*;q=0.8")
             setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7")
+            setRequestProperty("Sec-Fetch-Dest", "document")
+            setRequestProperty("Sec-Fetch-Mode", "navigate")
+            setRequestProperty("Sec-Fetch-Site", "none")
+            setRequestProperty("Upgrade-Insecure-Requests", "1")
         }
         return try {
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val rawBytes = conn.inputStream.use { it.readBytes() }
+            val isGzip = (rawBytes.size >= 2 && rawBytes[0] == 0x1f.toByte() && rawBytes[1] == 0x8b.toByte()) ||
+                (conn.contentEncoding ?: "").contains("gzip", ignoreCase = true)
+            if (isGzip) {
+                GZIPInputStream(ByteArrayInputStream(rawBytes)).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } else {
+                String(rawBytes, Charsets.UTF_8)
+            }
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun parseHtmlListing(htmlText: String, baseUrl: String, src: JSONObject): List<JSONObject> {
+        val items = mutableListOf<JSONObject>()
+        val seen = HashSet<String>()
+        val baseHost = try { URL(baseUrl).host.lowercase(Locale.US).removePrefix("www.") } catch (_: Exception) { "" }
+        val nowMs = System.currentTimeMillis()
+        val isoNow = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date(nowMs))
+        val baseTs = nowMs / 1000.0
+        val skipPrefixes = listOf(
+            "kategori/", "category/", "tag/", "etiket/", "etiketler/", "yazar/",
+            "author/", "sayfa/", "page/", "iletisim", "kunye", "hakkimizda",
+            "wp-content/", "wp-includes/", "assets/", "gizlilik", "cerez", "abone",
+            "video-galeri", "foto-galeri", "arsiv", "arama", "search"
+        )
+        val skipExts = listOf(".css", ".js", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".woff", ".woff2", ".pdf", ".xml")
+        val rx = Regex("<a\\b[^>]*href=[\"']([^\"']+)[\"'][^>]*>([\\s\\S]{0,1200}?)</a>", RegexOption.IGNORE_CASE)
+        for (m in rx.findAll(htmlText)) {
+            val rawHref = decodeHtmlEntities(m.groupValues[1].trim())
+            if (rawHref.isBlank() || rawHref.startsWith("#") || rawHref.startsWith("javascript:", true) || rawHref.startsWith("mailto:", true)) continue
+            val fullUrl = try { URL(URL(baseUrl), rawHref).toString() } catch (_: Exception) { continue }
+            if (!fullUrl.startsWith("http://") && !fullUrl.startsWith("https://")) continue
+            val host = try { URL(fullUrl).host.lowercase(Locale.US).removePrefix("www.") } catch (_: Exception) { continue }
+            if (baseHost.isNotBlank() && host != baseHost) continue
+            val path = try { URL(fullUrl).path.trim('/') } catch (_: Exception) { "" }
+            val lowPath = path.lowercase(Locale.US)
+            if (path.length < 12 || !seen.add(lowPath)) continue
+            if (skipPrefixes.any { lowPath.startsWith(it) } || skipExts.any { lowPath.endsWith(it) }) continue
+            if (!path.contains('-') && !lowPath.endsWith(".html") && !Regex("\\d{4,}").containsMatchIn(path)) continue
+
+            val inner = m.groupValues[2]
+            val title = stripHtml(inner)
+                .replace(Regex("\\s+\\d{2}\\.\\d{2}\\.\\d{4}(?:\\s+\\d{2}:\\d{2})?\\s*$"), "")
+                .trim()
+            if (title.length < 22 || title.length > 180) continue
+            if (title.replace(" ", "").contains("'+data[") || title.contains("javascript", true)) continue
+
+            val img = upgradeImageUrl(extractHtmlImg(inner))
+            val idx = items.size
+            val id = sha1("${src.optString("id")}:$fullUrl").take(14)
+            items.add(
+                JSONObject()
+                    .put("id", id)
+                    .put("title", title)
+                    .put("link", fullUrl)
+                    .put("summary", "")
+                    .put("content", "")
+                    .put("image", img)
+                    .put("publishedAt", isoNow)
+                    .put("timestamp", baseTs - idx * 60)
+                    .put("author", src.optString("shortName").ifBlank { src.optString("name") })
+                    .put("categories", JSONArray())
+                    .put("sourceId", src.optString("id"))
+                    .put("sourceName", src.optString("shortName").ifBlank { src.optString("name") })
+                    .put("sourceFullName", src.optString("name"))
+                    .put("sourceTag", src.optString("tag"))
+                    .put("tab", src.optString("tab"))
+                    .put("lang", src.optString("lang", "tr"))
+            )
+            if (items.size >= MAX_ITEMS_PER_SOURCE) break
+        }
+        return items
     }
 
     private fun parseResmiGazeteHtml(htmlText: String, src: JSONObject): List<JSONObject> {

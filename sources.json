@@ -192,8 +192,10 @@
       "id": "sendika-org",
       "name": "Sendika.Org",
       "tab": "sol",
-      "url": "https://sendika.org/feed/",
+      "url": "https://sendika.org/",
+      "htmlListing": true,
       "fallbackUrls": [
+        "https://sendika.org/feed/",
         "https://news.google.com/rss/search?q=site:sendika.org&hl=tr&gl=TR&ceid=TR:tr"
       ],
       "siteUrl": "https://sendika.org",
@@ -338,7 +340,11 @@
       "id": "ekmek-ve-gul",
       "name": "Ekmek ve Gül",
       "tab": "sol",
-      "url": "https://news.google.com/rss/search?q=site:ekmekvegul.net&hl=tr&gl=TR&ceid=TR:tr",
+      "url": "https://ekmekvegul.net/",
+      "htmlListing": true,
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=site:ekmekvegul.net&hl=tr&gl=TR&ceid=TR:tr"
+      ],
       "siteUrl": "https://ekmekvegul.net",
       "lang": "tr",
       "tag": "Emekçi Kadınlar",
@@ -348,7 +354,10 @@
       "id": "catlak-zemin",
       "name": "Çatlak Zemin",
       "tab": "sol",
-      "url": "https://news.google.com/rss/search?q=site:catlakzemin.com&hl=tr&gl=TR&ceid=TR:tr",
+      "url": "https://catlakzemin.com/feed/",
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=site:catlakzemin.com&hl=tr&gl=TR&ceid=TR:tr"
+      ],
       "siteUrl": "https://catlakzemin.com",
       "lang": "tr",
       "tag": "Feminist Teori",
@@ -402,11 +411,12 @@
       "id": "yeni-yasam",
       "name": "Yeni Yaşam",
       "tab": "sol",
-      "url": "https://yeniyasamgazetesi9.com/feed/",
+      "url": "https://yeniyasamgazetesi.com.tr/",
+      "htmlListing": true,
       "fallbackUrls": [
-        "https://news.google.com/rss/search?q=site:yeniyasamgazetesi9.com+OR+%22Yeni+Ya%C5%9Fam+Gazetesi%22&hl=tr&gl=TR&ceid=TR:tr"
+        "https://news.google.com/rss/search?q=site:yeniyasamgazetesi.com.tr+OR+%22Yeni+Ya%C5%9Fam+Gazetesi%22&hl=tr&gl=TR&ceid=TR:tr"
       ],
-      "siteUrl": "https://yeniyasamgazetesi9.com",
+      "siteUrl": "https://yeniyasamgazetesi.com.tr",
       "lang": "tr",
       "tag": "Günlük",
       "enabled": true
@@ -572,7 +582,11 @@
       "name": "İstanbul Gerçeği",
       "shortName": "İstanbul Gerçeği",
       "tab": "yerel",
-      "url": "https://news.google.com/rss/search?q=site:istanbulgercegi.com&hl=tr&gl=TR&ceid=TR:tr",
+      "url": "https://www.istanbulgercegi.com/",
+      "htmlListing": true,
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=site:istanbulgercegi.com&hl=tr&gl=TR&ceid=TR:tr"
+      ],
       "siteUrl": "https://www.istanbulgercegi.com",
       "lang": "tr",
       "tag": "İstanbul",
@@ -671,8 +685,12 @@
       "name": "Bursa Muhalif",
       "shortName": "Bursa Muhalif",
       "tab": "yerel",
-      "url": "https://news.google.com/rss/search?q=site:bursamuhalif.com+OR+%22Bursa+Muhalif%22&hl=tr&gl=TR&ceid=TR:tr",
-      "siteUrl": "https://bursamuhalif.com",
+      "url": "https://www.bursamuhalif.com/",
+      "htmlListing": true,
+      "fallbackUrls": [
+        "https://news.google.com/rss/search?q=site:bursamuhalif.com+OR+%22Bursa+Muhalif%22&hl=tr&gl=TR&ceid=TR:tr"
+      ],
+      "siteUrl": "https://www.bursamuhalif.com",
       "lang": "tr",
       "tag": "Bursa",
       "enabled": true

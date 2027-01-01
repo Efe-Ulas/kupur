@@ -19,7 +19,7 @@
 
 ---
 
-## Öne Çıkan Özellikler (`v2.0.3`)
+## Öne Çıkan Özellikler (`v2.0.4`)
 
 - **5 Sekme · 87 Doğrulanmış Canlı Kaynak**
   - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV (+ YouTube), Yeni Yaşam
@@ -46,7 +46,7 @@
 ## Kurulum ve Kullanım
 
 ### Android (`KUPUR.apk`)
-- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v2.0.3)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
+- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v2.0.4)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
 - Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
 
 ### Windows (`KUPUR.exe`)
@@ -61,6 +61,11 @@
 ---
 
 ## Sürüm Geçmişi
+
+### `v2.0.4` — France 24 / DW Türkçe Tam Metin Düzeltmesi & Doğrudan Site Çekimi (Sendika.Org, Ekmek ve Gül, Çatlak Zemin, Yeni Yaşam, Yerel)
+- **Açık Erişimli Dünya Basını Tam Metin Düzeltmesi:** `fetcher.py`, `FeedEngine.kt`, `ArchiveRecoveryEngine.kt` ve `rss-proxy.js` içine standart tarayıcı navigasyon başlıkları (`Sec-Fetch-*`), UTF-8 Türkçe karakterli URL kodlaması ve otomatik `gzip` çözümü eklendi — **France 24** (`38 paragraf / 5.100+ karakter`) ve **DW Türkçe** (`31 paragraf / 7.100+ karakter`) artık `Kısmi İçerik` yerine doğrudan **`Orijinal Kaynak · Tam Metin`** olarak açılır.
+- **"Basın Yansıması" Sorunu Giderildi:** **Çatlak Zemin** doğrudan RSS akışına (`catlakzemin.com/feed/`), **Sendika.Org**, **Ekmek ve Gül**, **Yeni Yaşam** (`yeniyasamgazetesi.com.tr`), **İstanbul Gerçeği** ve **Bursa Muhalif** ise doğrudan site HTML haber çıkarıcısına (`parse_html_listing`) geçirildi; bu kaynaklarda artık gerçek makale bağlantıları, kapak fotoğrafları, özetler ve okuyucuda otomatik tam metin açılır.
+- **Okuyucu İyileştirmeleri:** Tekrarlanan `[Kısmi İçerik] Kısmi İçerik` rozeti temizlendi; kısa veya özetsiz tüm haberlerde okuyucu açılır açılmaz tam metin otomatik getirilir.
 
 ### `v2.0.3` — Tüm Dünya Basınında "Arşivde Aç" & Gerçek Kısmi İçerik Doğrulaması
 - **Tüm Dünya Basınında "Arşivde Aç ↗":** Yalnızca NY Times değil, Financial Times, The Economist, The Guardian, BBC, DW, Al Jazeera, Jacobin vb. tüm Dünya sekmesi haberlerinde okuma ekranında harici **Arşivde Aç ↗** düğmesi aktif edildi.

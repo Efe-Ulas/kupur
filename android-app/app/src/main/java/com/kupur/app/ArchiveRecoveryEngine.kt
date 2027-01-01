@@ -3,13 +3,16 @@ package com.kupur.app
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
 
 /**
  * Smart Archive & Article Recovery Engine (Android native).
@@ -24,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap
 class ArchiveRecoveryEngine(private val context: Context, private val feedEngine: FeedEngine) {
 
     companion object {
-        private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 KupurRecovery/2.0"
+        private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private const val CACHE_FILE = "archive_recovery_cache.json"
         private const val TTL_FULL_MS = 7L * 24 * 3600 * 1000
         private const val TTL_PARTIAL_MS = 24L * 3600 * 1000
@@ -297,17 +300,28 @@ class ArchiveRecoveryEngine(private val context: Context, private val feedEngine
         httpGetWithFinalUrl(urlStr, timeoutMs, maxBytes).first
 
     private fun httpGetWithFinalUrl(urlStr: String, timeoutMs: Int, maxBytes: Int): Pair<String, String> {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        val safeUrl = try {
+            val u = URL(urlStr.trim())
+            URI(u.protocol, u.userInfo, u.host, u.port, u.path, u.query, null).toASCIIString()
+        } catch (_: Exception) {
+            urlStr.trim()
+        }
+        val conn = (URL(safeUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = timeoutMs.coerceAtMost(5000)
             readTimeout = timeoutMs
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", UA)
-            setRequestProperty("Accept", "text/html,application/json,*/*;q=0.8")
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json,*/*;q=0.8")
+            setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7")
+            setRequestProperty("Sec-Fetch-Dest", "document")
+            setRequestProperty("Sec-Fetch-Mode", "navigate")
+            setRequestProperty("Sec-Fetch-Site", "none")
+            setRequestProperty("Upgrade-Insecure-Requests", "1")
         }
         return try {
             if (conn.responseCode !in 200..299) throw RuntimeException("HTTP ${conn.responseCode}")
             val finalUrl = conn.url.toString()
-            val body = conn.inputStream.use { inp ->
+            val rawBytes = conn.inputStream.use { inp ->
                 val buf = ByteArray(maxBytes)
                 var total = 0
                 while (total < maxBytes) {
@@ -315,7 +329,14 @@ class ArchiveRecoveryEngine(private val context: Context, private val feedEngine
                     if (n <= 0) break
                     total += n
                 }
-                String(buf, 0, total, Charsets.UTF_8)
+                buf.copyOf(total)
+            }
+            val isGzip = (rawBytes.size >= 2 && rawBytes[0] == 0x1f.toByte() && rawBytes[1] == 0x8b.toByte()) ||
+                (conn.contentEncoding ?: "").contains("gzip", ignoreCase = true)
+            val body = if (isGzip) {
+                GZIPInputStream(ByteArrayInputStream(rawBytes)).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } else {
+                String(rawBytes, Charsets.UTF_8)
             }
             body to finalUrl
         } finally {

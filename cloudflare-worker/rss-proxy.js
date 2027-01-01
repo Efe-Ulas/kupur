@@ -13,7 +13,7 @@
  * - Secret (Android FCM için): FCM_SERVICE_ACCOUNT_JSON
  */
 
-const WORKER_VERSION = "2.0.3";
+const WORKER_VERSION = "2.0.4";
 const SOURCES_MANIFEST_URL =
   "https://raw.githubusercontent.com/Efe-Ulas/kupur/main/sources.json";
 const MAX_FEEDS_PER_CRON_BATCH = 28;
@@ -60,16 +60,19 @@ const ALLOWED_FEED_HOSTS = new Set([
   "uidder.org", "umutsen.org", "2eylul.com.tr", "5harfliler.com",
   "5ocakgazetesi.com", "aa.com.tr", "aljazeera.com", "antakyagazetesi.com",
   "antalyakorfez.com", "asigazetesi.com", "bagimsizkocaeli.com.tr",
-  "birgun.net", "canakkalekalem.com", "cumhuriyet.com.tr", "democracynow.org",
-  "deniziscileri.com", "dersimgazetesi.net", "diken.com.tr", "dokuzeylul.com",
-  "economist.com", "egedesonsoz.com", "elyazmalari.com", "evrensel.net",
-  "france24.com", "ft.com", "iklimhaber.org", "imecegazetesi.com",
-  "izgazete.net", "kadinisci.org", "kentyasam.com", "kocaelikoz.com",
-  "krttv.com.tr", "kucuksaat.com", "kuzeyekspres.com.tr", "mersintimes.com",
+  "birgun.net", "bursamuhalif.com", "canakkalekalem.com", "catlakzemin.com",
+  "cumhuriyet.com.tr", "democracynow.org", "deniziscileri.com",
+  "dersimgazetesi.net", "diken.com.tr", "dokuzeylul.com", "economist.com",
+  "egedesonsoz.com", "ekmekvegul.net", "elyazmalari.com", "evrensel.net",
+  "france24.com", "ft.com", "gazetekadikoy.com.tr", "iklimhaber.org",
+  "imecegazetesi.com", "istanbulgercegi.com", "izgazete.net",
+  "kadinisci.org", "kentyasam.com", "kocaelikoz.com", "krttv.com.tr",
+  "kucuksaat.com", "kuzeyekspres.com.tr", "mersintimes.com",
   "mordayanisma.org", "muglagazetesi.com.tr", "ntv.com.tr",
   "polenekoloji.org", "resmigazete.gov.tr", "seskocaeli.com", "sozcu.com.tr",
   "tele1.com.tr", "telgraf.net", "theguardian.com", "tigrishaber.com",
-  "yolerenleri.org", "youtube.com", "yeniyasamgazetesi9.com", "yesilgazete.org",
+  "yolerenleri.org", "youtube.com", "yeniyasamgazetesi.com.tr",
+  "yeniyasamgazetesi9.com", "yesilgazete.org",
 ]);
 
 const STRICT_ACRONYMS = new Set([
@@ -1095,9 +1098,13 @@ async function fetchWithTimeout(url, opts = {}, timeoutMs = 7000) {
 
 async function recoverArticleWorker(targetUrl, expectedTitle = "") {
   const browserHeaders = {
-    "User-Agent": `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 KupurReader/${WORKER_VERSION}`,
-    "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Upgrade-Insecure-Requests": "1",
   };
 
   let partialCandidate = null;

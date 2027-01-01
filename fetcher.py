@@ -10,6 +10,7 @@ from __future__ import annotations
 import concurrent.futures
 import datetime
 import email.utils
+import gzip
 import hashlib
 import html
 import ipaddress
@@ -29,7 +30,7 @@ from typing import Any
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/131.0.0.0 Safari/537.36 KupurReader/2.0"
+    "Chrome/131.0.0.0 Safari/537.36"
 )
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -73,31 +74,49 @@ def is_safe_public_url(url: str) -> bool:
         return False
 
 
+def _encode_url_for_urllib(url: str) -> str:
+    """Percent-encode non-ASCII UTF-8 characters (e.g. Turkish chars in DW/local URLs) cleanly."""
+    p = urllib.parse.urlsplit(url.strip())
+    path = urllib.parse.quote(p.path, safe="/:@!$&'()*+,;=-._~%")
+    query = urllib.parse.quote(p.query, safe="/?:@!$&'()*+,;=-._~%")
+    return urllib.parse.urlunsplit((p.scheme, p.netloc, path, query, ""))
+
+
 def fetch_url(
     url: str,
     timeout: int = DEFAULT_TIMEOUT,
     max_bytes: int = 5 * 1024 * 1024,
     extra_headers: dict[str, str] | None = None,
 ) -> tuple[bytes, str, str]:
-    """Fetch URL bytes with strict TLS verification and SSRF protection, returning (body, content_type, final_url)."""
+    """Fetch URL bytes with strict TLS verification, SSRF guard, UTF-8 path encoding, and gzip support."""
     if not is_safe_public_url(url):
         raise ValueError("Güvenli olmayan veya iç ağ adresi engellendi")
+    encoded_url = _encode_url_for_urllib(url)
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": (
-            "application/rss+xml, application/atom+xml, application/xml, "
-            "text/xml, text/html;q=0.9, */*;q=0.8"
+            "text/html,application/xhtml+xml,application/xml;q=0.9,"
+            "application/rss+xml,application/atom+xml,image/avif,image/webp,*/*;q=0.8"
         ),
         "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
+        "Upgrade-Insecure-Requests": "1",
     }
     if extra_headers:
         headers.update(extra_headers)
-    req = urllib.request.Request(url, headers=headers)
+    req = urllib.request.Request(encoded_url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout, context=_make_ssl_context()) as resp:
         final_url = resp.geturl()
-        if final_url != url and not is_safe_public_url(final_url):
+        if final_url != encoded_url and not is_safe_public_url(final_url):
             raise ValueError("Yönlendirilen hedef adres güvenlik politikasınca engellendi")
         data = resp.read(max_bytes)
+        if data[:2] == b"\x1f\x8b" or "gzip" in (resp.headers.get("Content-Encoding") or "").lower():
+            try:
+                data = gzip.decompress(data)
+            except Exception:
+                pass
         ctype = resp.headers.get("Content-Type", "")
         return data, ctype, final_url
 
@@ -749,6 +768,83 @@ def _fetch_public_telegram_channel(telegram_url_or_handle: str, source: dict[str
     return items
 
 
+def _parse_html_listing(html_text: str, base_url: str, source: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract direct article links and titles from Turkish news homepages that do not expose RSS XML."""
+    items: list[dict[str, Any]] = []
+    seen_paths: set[str] = set()
+    base_host = _extract_host(base_url)
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+    base_ts = datetime.datetime.now(datetime.timezone.utc).timestamp()
+
+    skip_prefixes = (
+        "kategori/", "category/", "tag/", "etiket/", "etiketler/", "yazar/",
+        "author/", "sayfa/", "page/", "iletisim", "kunye", "hakkimizda",
+        "wp-content/", "wp-includes/", "assets/", "gizlilik", "cerez", "abone",
+        "video-galeri", "foto-galeri", "arsiv", "arama", "search",
+    )
+    skip_exts = (".css", ".js", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".woff", ".woff2", ".pdf", ".xml")
+
+    for m in re.finditer(r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>([\s\S]{0,1200}?)</a>', html_text, re.IGNORECASE):
+        raw_href = html.unescape(m.group(1).strip())
+        if not raw_href or raw_href.startswith(("#", "javascript:", "mailto:", "tel:")):
+            continue
+        full_url = urllib.parse.urljoin(base_url, raw_href)
+        parsed = urllib.parse.urlparse(full_url)
+        if parsed.scheme not in ("http", "https"):
+            continue
+        if base_host and _extract_host(full_url) != base_host:
+            continue
+        path = parsed.path.strip("/")
+        low_path = path.lower()
+        if not path or len(path) < 12 or low_path in seen_paths:
+            continue
+        if any(low_path.startswith(pref) for pref in skip_prefixes):
+            continue
+        if any(low_path.endswith(ext) for ext in skip_exts):
+            continue
+        # Require article-like slug (hyphenated title, /haber/, .html, or trailing numeric ID)
+        if "-" not in path and not low_path.endswith(".html") and not re.search(r"\d{4,}", path):
+            continue
+
+        inner = m.group(2)
+        title = re.sub(r"<[^>]+>", " ", inner)
+        title = re.sub(r"\s+", " ", unescape_html_deep(title)).strip()
+        # Strip trailing timestamp patterns like "25.12.2026 22:53"
+        title = re.sub(r"\s+\d{2}\.\d{2}\.\d{4}(?:\s+\d{2}:\d{2})?\s*$", "", title).strip()
+        if len(title) < 22 or len(title) > 180:
+            continue
+        if "'+data[" in title.replace(" ", "") or "javascript" in title.lower():
+            continue
+
+        seen_paths.add(low_path)
+        img = upgrade_image_url(extract_first_image_from_html(inner, base_url))
+        idx = len(items)
+        item_id = hashlib.sha1(f"{source['id']}:{full_url}".encode("utf-8")).hexdigest()[:14]
+        items.append(
+            {
+                "id": item_id,
+                "title": title,
+                "link": full_url,
+                "summary": "",
+                "content": "",
+                "image": img,
+                "publishedAt": now_iso,
+                "timestamp": base_ts - idx * 60,
+                "author": source.get("shortName") or source["name"],
+                "categories": [],
+                "sourceId": source["id"],
+                "sourceName": source.get("shortName") or source["name"],
+                "sourceFullName": source["name"],
+                "sourceTag": source.get("tag", ""),
+                "tab": source["tab"],
+                "lang": source.get("lang", "tr"),
+            }
+        )
+        if len(items) >= MAX_ITEMS_PER_SOURCE:
+            break
+    return items
+
+
 def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     is_top = source.get("tab") == "top"
     official = source.get("official_sources") or {}
@@ -782,8 +878,12 @@ def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str
             xml_text = decode_bytes(raw, ctype)
             if "resmigazete.gov.tr" in u and "<html" in xml_text[:1000].lower():
                 parsed = _parse_resmi_gazete_html(xml_text, source)
+            elif source.get("htmlListing") and "news.google.com" not in u and "<html" in xml_text[:2000].lower():
+                parsed = _parse_html_listing(xml_text, final_url, source)
             else:
                 parsed = parse_feed_xml(xml_text, {**source, "url": u})
+                if not parsed and not is_top and "news.google.com" not in u and "<html" in xml_text[:2000].lower():
+                    parsed = _parse_html_listing(xml_text, final_url, source)
             if parsed:
                 if is_top:
                     for it in parsed:
@@ -892,7 +992,21 @@ def _save_json_cache(path: Path, cache: dict[str, str], max_entries: int = 3000)
         pass
 
 
-def _probe_og_image(url: str) -> str:
+def extract_og_description_from_head(head_html: str) -> str:
+    patterns = (
+        r'<meta[^>]+(?:property|name)=["\'](?:og:description|description|twitter:description)["\'][^>]+content=["\']([^"\']+)["\']',
+        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:description|description|twitter:description)["\']',
+    )
+    for pat in patterns:
+        m = re.search(pat, head_html, re.IGNORECASE)
+        if m:
+            desc = strip_html(m.group(1))
+            if len(desc) >= 24:
+                return (desc[:280].rsplit(" ", 1)[0] + "…") if len(desc) > 280 else desc
+    return ""
+
+
+def _probe_og_meta(url: str) -> tuple[str, str]:
     try:
         raw, ctype, final_url = fetch_url(
             url,
@@ -903,13 +1017,14 @@ def _probe_og_image(url: str) -> str:
         img = extract_og_image_from_head(text, final_url)
         if not img:
             img = extract_first_image_from_html(text, final_url)
-        return upgrade_image_url(img)
+        desc = extract_og_description_from_head(text)
+        return upgrade_image_url(img), desc
     except Exception:
-        return ""
+        return "", ""
 
 
 def enrich_missing_images(items: list[dict[str, Any]], max_fetch: int = 400, max_workers: int = 24) -> int:
-    """Populate missing or low-res article photos via cached lightweight og:image head requests."""
+    """Populate missing/low-res photos AND missing summaries via cached lightweight head requests."""
     cache = _load_json_cache(IMAGE_CACHE_PATH)
     to_fetch: list[dict[str, Any]] = []
     cached_hits = 0
@@ -917,12 +1032,14 @@ def enrich_missing_images(items: list[dict[str, Any]], max_fetch: int = 400, max
     for it in items:
         cur_img = upgrade_image_url(it.get("image") or "")
         it["image"] = cur_img
-        if cur_img and not _is_low_res_image_url(cur_img):
+        needs_img = not cur_img or _is_low_res_image_url(cur_img)
+        needs_summary = not (it.get("summary") or "").strip()
+        if not needs_img and not needs_summary:
             continue
         link = it.get("link", "")
         if not link.startswith(("http://", "https://")) or "news.google.com" in link:
             continue
-        if link in cache:
+        if not needs_summary and link in cache:
             cand = upgrade_image_url(cache[link])
             if cand and not _is_low_res_image_url(cand):
                 it["image"] = cand
@@ -935,18 +1052,21 @@ def enrich_missing_images(items: list[dict[str, Any]], max_fetch: int = 400, max
 
     if to_fetch:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-            futs = {pool.submit(_probe_og_image, it["link"]): it for it in to_fetch}
+            futs = {pool.submit(_probe_og_meta, it["link"]): it for it in to_fetch}
             for fut in concurrent.futures.as_completed(futs):
                 it = futs[fut]
                 try:
-                    img = fut.result()
+                    img, desc = fut.result()
                 except Exception:
-                    img = ""
+                    img, desc = "", ""
                 with _IMG_CACHE_LOCK:
-                    cache[it["link"]] = img
-                if img:
+                    if img or it["link"] not in cache:
+                        cache[it["link"]] = img
+                if img and (not it.get("image") or _is_low_res_image_url(it.get("image") or "")):
                     it["image"] = img
                     new_hits += 1
+                if desc and not (it.get("summary") or "").strip():
+                    it["summary"] = desc
         _save_json_cache(IMAGE_CACHE_PATH, cache)
 
     return cached_hits + new_hits
@@ -981,7 +1101,7 @@ def _translate_single_raw(text: str, source_lang: str = "auto", target_lang: str
         f"&dt=t&q={urllib.parse.quote(clean)}"
     )
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=8, context=_make_ssl_context(True)) as resp:
+    with urllib.request.urlopen(req, timeout=8, context=_make_ssl_context()) as resp:
         data = json.loads(resp.read().decode("utf-8"))
         if isinstance(data, list) and data and isinstance(data[0], list):
             raw_tr = "".join(seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()

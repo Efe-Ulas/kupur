@@ -8,7 +8,7 @@
  * - Local live API + 24/7 static GitHub Pages compatibility
  */
 
-const APP_VERSION = '2.0.3';
+const APP_VERSION = '2.0.4';
 // Canlı Cloudflare Worker RSS Edge Proxy + Arka Plan Push Sunucusu (0 GitHub Actions cron maliyeti)
 const WEB_RSS_PROXY = 'https://kupur-rss-proxy.efecanaz36.workers.dev';
 
@@ -2417,6 +2417,76 @@ async function parseResmiGazeteInBrowser(htmlText, src) {
   return out;
 }
 
+async function parseHtmlListingInBrowser(htmlText, baseUrl, src) {
+  const out = [];
+  const seen = new Set();
+  const baseHost = extractHostClient(baseUrl);
+  const nowIso = new Date().toISOString();
+  const baseTs = Date.now() / 1000;
+  const skipPrefs = [
+    'kategori/', 'category/', 'tag/', 'etiket/', 'etiketler/', 'yazar/', 'author/',
+    'sayfa/', 'page/', 'iletisim', 'kunye', 'hakkimizda', 'wp-content/', 'wp-includes/',
+    'assets/', 'gizlilik', 'cerez', 'abone', 'video-galeri', 'foto-galeri', 'arsiv', 'arama', 'search',
+  ];
+  const skipExts = ['.css', '.js', '.png', '.jpg', '.jpeg', '.webp', '.svg', '.woff', '.woff2', '.pdf', '.xml'];
+  const rx = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]{0,1200}?)<\/a>/gi;
+  let m;
+  while ((m = rx.exec(htmlText)) !== null && out.length < 20) {
+    const rawHref = decodeHtmlEntities(m[1].trim());
+    if (!rawHref || rawHref.startsWith('#') || /^javascript:|^mailto:|^tel:/i.test(rawHref)) continue;
+    let fullUrl = '';
+    try {
+      fullUrl = new URL(rawHref, baseUrl).href;
+    } catch {
+      continue;
+    }
+    if (!fullUrl.startsWith('http://') && !fullUrl.startsWith('https://')) continue;
+    if (baseHost && extractHostClient(fullUrl) !== baseHost) continue;
+    let path = '';
+    try {
+      path = new URL(fullUrl).pathname.replace(/^\/+|\/+$/g, '');
+    } catch {
+      continue;
+    }
+    const lowPath = path.toLowerCase();
+    if (path.length < 12 || seen.has(lowPath)) continue;
+    if (skipPrefs.some((p) => lowPath.startsWith(p)) || skipExts.some((e) => lowPath.endsWith(e))) continue;
+    if (!path.includes('-') && !lowPath.endsWith('.html') && !/\d{4,}/.test(path)) continue;
+
+    const inner = m[2];
+    const title = stripHtmlClient(inner)
+      .replace(/\s+\d{2}\.\d{2}\.\d{4}(?:\s+\d{2}:\d{2})?\s*$/, '')
+      .trim();
+    if (title.length < 22 || title.length > 180) continue;
+    if (title.replace(/\s+/g, '').includes("'+data[") || title.toLowerCase().includes('javascript')) continue;
+
+    seen.add(lowPath);
+    const imgM = inner.match(/<img[^>]+(?:src|data-src)=["']([^"']+)["']/i);
+    const img = imgM && imgM[1].startsWith('http') ? upgradeBrowserImgUrl(decodeHtmlEntities(imgM[1])) : '';
+    const idx = out.length;
+    const id = await canonicalArticleId(src.id, fullUrl);
+    out.push({
+      id,
+      title,
+      link: fullUrl,
+      summary: '',
+      content: '',
+      image: img,
+      publishedAt: nowIso,
+      timestamp: baseTs - idx * 60,
+      author: src.shortName || src.name,
+      categories: [],
+      sourceId: src.id,
+      sourceName: src.shortName || src.name,
+      sourceFullName: src.name,
+      sourceTag: src.tag || '',
+      tab: src.tab,
+      lang: src.lang || 'tr',
+    });
+  }
+  return out;
+}
+
 async function fetchOneFeedInBrowser(src) {
   if (src.tab === 'top') {
     if (src.source_verified === false) return [];
@@ -2439,10 +2509,18 @@ async function fetchOneFeedInBrowser(src) {
         const res = await fetch(fetchUrl, { signal: ctrl.signal, cache: 'no-store' });
         if (!res.ok) continue;
         const body = await res.text();
-        let items =
-          targetUrl.includes('resmigazete.gov.tr') && /<html/i.test(body.slice(0, 1000))
-            ? await parseResmiGazeteInBrowser(body, src)
-            : await parseRssXmlInBrowser(body, src);
+        const looksHtml = /<html/i.test(body.slice(0, 2000));
+        let items;
+        if (targetUrl.includes('resmigazete.gov.tr') && looksHtml) {
+          items = await parseResmiGazeteInBrowser(body, src);
+        } else if (src.htmlListing && !targetUrl.includes('news.google.com') && looksHtml) {
+          items = await parseHtmlListingInBrowser(body, targetUrl, src);
+        } else {
+          items = await parseRssXmlInBrowser(body, src);
+          if (!items.length && src.tab !== 'top' && !targetUrl.includes('news.google.com') && looksHtml) {
+            items = await parseHtmlListingInBrowser(body, targetUrl, src);
+          }
+        }
         if (src.tab === 'top') {
           items = items
             .map((it) => {
@@ -3551,14 +3629,19 @@ function renderReaderRecoveryBar(data, loading = false) {
   }
 
   const stType = String(data.sourceType || 'original');
+  const badgeLabel = data.sourceLabel || 'Orijinal Kaynak';
   bar.className = `reader-recovery-bar is-${stType}`;
   badge.className = `recovery-pill is-${stType}`;
-  badge.textContent = data.sourceLabel || 'Orijinal Kaynak';
+  badge.textContent = badgeLabel;
 
   const statusParts = [];
-  if (data.status === 'full') statusParts.push('Tam Metin');
-  else if (data.status === 'partial') statusParts.push('Kısmi İçerik');
-  else if (data.status === 'unavailable') statusParts.push('Metin Alınamadı');
+  if (data.status === 'full' && badgeLabel !== 'Tam Metin') {
+    statusParts.push('Tam Metin');
+  } else if (data.status === 'partial' && badgeLabel !== 'Kısmi İçerik') {
+    statusParts.push('Kısmi İçerik');
+  } else if (data.status === 'partial' && badgeLabel === 'Kısmi İçerik') {
+    statusParts.push('Özet Gösteriliyor');
+  }
   if (data.fromCache) statusParts.push('Önbellek');
   if (statusParts.length) {
     statusEl.textContent = statusParts.join(' · ');
@@ -3715,9 +3798,16 @@ function openReader(article) {
   $('reader-overlay').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
 
+  const rawSummary = String(article.summary || '').trim();
+  const needsAutoFull =
+    article.tab === 'dunya' ||
+    Boolean(article._extractCache) ||
+    rawSummary.length < 140 ||
+    rawSummary.toLowerCase().includes('basın yansıması');
+
   if (Array.isArray(article._savedParagraphs) && article._savedParagraphs.length) {
     loadFullArticleParagraphs(article).then((d) => applyRecoveryResultToReader(article, d, opSeq));
-  } else if (canExtract && !isUnsupportedUrl && (article.tab === 'dunya' || article._extractCache)) {
+  } else if (canExtract && !isUnsupportedUrl && needsAutoFull) {
     autoRecoverInReader(article, opSeq);
   }
 }
