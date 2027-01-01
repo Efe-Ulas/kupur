@@ -8,7 +8,7 @@
  * - Local live API + 24/7 static GitHub Pages compatibility
  */
 
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.0.2';
 // Canlı Cloudflare Worker RSS Edge Proxy + Arka Plan Push Sunucusu (0 GitHub Actions cron maliyeti)
 const WEB_RSS_PROXY = 'https://kupur-rss-proxy.efecanaz36.workers.dev';
 
@@ -3730,6 +3730,72 @@ function syncReaderQueueBtn() {
   btn.querySelector('span').textContent = inQ ? '✓ Bültende' : '+ Bültene Ekle';
 }
 
+const TRACKING_QUERY_KEYS = new Set(['fbclid', 'gclid', 'ref', 'smid', 'mc_cid', 'mc_eid', 'igshid']);
+const TRUNCATION_TAIL_RE =
+  /(?:\.\.\.|…|\[\.\.\.\]|\[…\]|\bread more\b|\bcontinue reading\b|\bdevamını oku\b|\bhaberin devamı\b)\s*[.!?»›↗]*\s*$/i;
+const PARTIAL_CONTENT_MIN_CHARS = 500;
+
+function cleanTrackingParams(rawUrl = '') {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    for (const key of Array.from(u.searchParams.keys())) {
+      const low = key.toLowerCase();
+      if (low.startsWith('utm_') || TRACKING_QUERY_KEYS.has(low)) {
+        u.searchParams.delete(key);
+      }
+    }
+    u.hash = '';
+    return u.toString();
+  } catch {
+    return '';
+  }
+}
+
+function buildArchiveOpenUrl(rawUrl = '') {
+  const cleaned = cleanTrackingParams(rawUrl);
+  if (!cleaned) return '';
+  const host = extractHostClient(cleaned);
+  if (
+    !host ||
+    host === 'youtube.com' ||
+    host.endsWith('.youtube.com') ||
+    host === 'youtu.be' ||
+    host === 'news.google.com'
+  ) {
+    return '';
+  }
+  return `https://archive.is/newest/${cleaned}`;
+}
+
+function isPartialReaderContent(art, renderedParas) {
+  if (!art) return false;
+  const text = (Array.isArray(renderedParas) ? renderedParas : []).join(' ').trim();
+  if (TRUNCATION_TAIL_RE.test(text)) return true;
+  if (text.length < PARTIAL_CONTENT_MIN_CHARS) return true;
+  if (state.readerRecovery && (state.readerRecovery.status === 'partial' || state.readerRecovery.status === 'unavailable')) {
+    return true;
+  }
+  if (!state.readerFullParasOrig) return true;
+  return false;
+}
+
+function syncReaderArchiveOpenBtn(art, renderedParas) {
+  const btn = $('reader-open-archive-btn');
+  if (!btn) return;
+  const archiveUrl = art ? buildArchiveOpenUrl(art.link) : '';
+  const show = Boolean(archiveUrl && isPartialReaderContent(art, renderedParas));
+  if (show) {
+    btn.href = safeHttpUrl(archiveUrl);
+    btn.classList.remove('hidden');
+  } else {
+    btn.href = '#';
+    btn.classList.add('hidden');
+  }
+}
+
 function renderReaderContent() {
   const art = state.activeArticle;
   if (!art) return;
@@ -3755,6 +3821,7 @@ function renderReaderContent() {
   }
 
   $('reader-body').innerHTML = paras.map((p) => `<p>${escapeHtml(decodeHtmlEntities(p))}</p>`).join('');
+  syncReaderArchiveOpenBtn(art, paras);
 }
 
 async function setReaderLanguage(lang) {

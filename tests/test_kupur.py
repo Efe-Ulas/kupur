@@ -487,6 +487,12 @@ class TestSmartArchiveRecoveryEngine(unittest.TestCase):
         self.assertIn("isOfficialTopItemClient", app_js)
         self.assertIn("renderReaderRecoveryBar", app_js)
         self.assertIn("autoRecoverInReader", app_js)
+        self.assertIn("cleanTrackingParams", app_js)
+        self.assertIn("buildArchiveOpenUrl", app_js)
+        self.assertIn("isPartialReaderContent", app_js)
+        index_html = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="reader-open-archive-btn"', index_html)
+        self.assertIn('target="_blank" rel="noopener noreferrer"', index_html)
 
 
 if __name__ == "__main__":

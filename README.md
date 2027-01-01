@@ -19,7 +19,7 @@
 
 ---
 
-## Öne Çıkan Özellikler (`v2.0.1`)
+## Öne Çıkan Özellikler (`v2.0.2`)
 
 - **5 Sekme · 87 Doğrulanmış Canlı Kaynak**
   - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV (+ YouTube), Yeni Yaşam
@@ -46,7 +46,7 @@
 ## Kurulum ve Kullanım
 
 ### Android (`KUPUR.apk`)
-- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v2.0.1)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
+- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v2.0.2)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
 - Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
 
 ### Windows (`KUPUR.exe`)
@@ -61,6 +61,9 @@
 ---
 
 ## Sürüm Geçmişi
+
+### `v2.0.2` — Okuyucu "Arşivde Aç" Harici Bağlantısı & URL Takip Parametresi Temizliği
+- **Kısmi İçerikte "Arşivde Aç ↗" Bağlantısı:** Okuma ekranında yalnızca kısmi içerik veya kısa özet (< 500 karakter / kesilme ibareli / RSS özeti) göründüğünde, takip parametreleri (`utm_*`, `fbclid`, `gclid`, `ref`, `smid`, `#hash`) temizlenmiş harici `archive.is` bağlantısını yeni sekmede açan **Arşivde Aç ↗** düğmesi eklendi.
 
 ### `v2.0.1` — TÖP & Alanlar Resmî Bağlantı Denetimi & Platform İkonları
 - **Tüm TÖP & Alanlar Bağlantıları Doğrulandı:** TÖP (`tplmslzgrlkprts`, `toplumsal.ozgurluk.partisi`, YouTube, Facebook), El Yazmaları (`elyazmalaricom`, YouTube, Facebook), Mor Dayanışma (`mor_dayanisma`, YouTube, Facebook), Özgürlükçü Gençlik (`ozgurlukcugnclk`, YouTube), Kampüs Cadıları (`kampuscadilari`, `kampus.cadilari`, YouTube), Her Yer Çocuk (`HerYerCocuk`), Ekmek ve Onur (YouTube) ve Yol Erenleri (Instagram, Facebook) bağlantıları denetlenip güncellendi; kırık 404 ve üçüncü parti linkler temizlendi.
