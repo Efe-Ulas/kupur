@@ -31,7 +31,15 @@ class ArchiveRecoveryEngine(private val context: Context, private val feedEngine
         private const val TTL_FAILED_MS = 30L * 60 * 1000
 
         private val PAYWALL_STUB_RE = Regex(
-            "(subscribe to continue|already a subscriber|sign in to read|create a free account|this article is for subscribers|unlock this article|abone olarak okuyun|okumaya devam etmek için)",
+            "(subscribe to continue|already a subscriber|already have an account|sign in to read|log in to continue|create a free account|register for free|this article is for subscribers|unlock this article|continue reading with|try unlimited access|unlimited access to|digital subscription|standard digital|print \\+ digital|unlock the editor.?s digest|explore more offers|become a subscriber|keep reading|read the full story|for full access|subscription required|abone olarak okuyun|okumaya devam etmek için|üye girişi yapın|per month for|cancel anytime|manage cookies|accept all cookies)",
+            RegexOption.IGNORE_CASE
+        )
+        private val PAYWALL_HTML_MARKER_RE = Regex(
+            "(barrier-wrapper|paywall-barrier|o-banner--marketing|ft-subscription|subscribe to unlock|subscribe to continue reading|already a subscriber|unlock this article|try unlimited access|register to continue reading|regwall|metered-paywall|piano-offer|\"isAccessibleForFree\"\\s*:\\s*(?:false|\"false\"))",
+            RegexOption.IGNORE_CASE
+        )
+        private val TRUNCATION_TAIL_RE = Regex(
+            "(?:\\.\\.\\.|…|\\[\\.\\.\\.\\]|\\[…\\]|\\bread more\\b|\\bcontinue reading\\b|\\bdevamını oku\\b|\\bhaberin devamı\\b)\\s*[.!?»›↗]*\\s*$",
             RegexOption.IGNORE_CASE
         )
         private val CAPTCHA_RE = Regex(
@@ -57,7 +65,7 @@ class ArchiveRecoveryEngine(private val context: Context, private val feedEngine
             ).toString()
         }
 
-        val key = sha1Hex(cleanUrl).take(20)
+        val key = "v2:" + sha1Hex(cleanUrl).take(20)
         val lockObj = inflightLocks.computeIfAbsent(key) { Any() }
 
         return synchronized(lockObj) {
@@ -175,12 +183,12 @@ class ArchiveRecoveryEngine(private val context: Context, private val feedEngine
                 if (paras.isEmpty()) continue
                 val pgTitle = extracted.optString("title")
                 if (!matchesExpected(expectedTitle, pgTitle, paras, url, snapRaw)) continue
-                val isFull = isSubstantive(paras)
+                val isFull = isSubstantive(paras, html)
                 return buildResultJson(
                     ok = true,
                     status = if (isFull) "full" else "partial",
-                    sourceType = "wayback",
-                    sourceLabel = "Wayback Archive",
+                    sourceType = if (isFull) "wayback" else "partial",
+                    sourceLabel = if (isFull) "Wayback Archive" else "Kısmi İçerik",
                     originalUrl = url,
                     archiveUrl = snapView,
                     archivedAt = formatWaybackTs(ts),
@@ -204,12 +212,12 @@ class ArchiveRecoveryEngine(private val context: Context, private val feedEngine
             if (paras.isEmpty()) return null
             val pgTitle = extracted.optString("title")
             if (!matchesExpected(expectedTitle, pgTitle, paras, url, finalUrl)) return null
-            val isFull = isSubstantive(paras)
+            val isFull = isSubstantive(paras, html)
             buildResultJson(
                 ok = true,
                 status = if (isFull) "full" else "partial",
-                sourceType = "archive_today",
-                sourceLabel = "Archive.today",
+                sourceType = if (isFull) "archive_today" else "partial",
+                sourceLabel = if (isFull) "Archive.today" else "Kısmi İçerik",
                 originalUrl = url,
                 archiveUrl = finalUrl,
                 title = pgTitle.ifBlank { expectedTitle },
@@ -250,8 +258,14 @@ class ArchiveRecoveryEngine(private val context: Context, private val feedEngine
         return out
     }
 
-    private fun isSubstantive(paras: List<String>): Boolean {
-        return paras.size >= 2 && paras.sumOf { it.length } >= 280
+    private fun isSubstantive(paras: List<String>, htmlHint: String = ""): Boolean {
+        if (paras.isEmpty()) return false
+        val total = paras.sumOf { it.length }
+        if (TRUNCATION_TAIL_RE.containsMatchIn(paras.last().trim()) && total < 1500) return false
+        if (htmlHint.isNotBlank() && PAYWALL_HTML_MARKER_RE.containsMatchIn(htmlHint)) {
+            return paras.size >= 6 && total >= 1800
+        }
+        return (paras.size >= 4 && total >= 900) || (paras.size >= 3 && total >= 1100)
     }
 
     private fun tokenize(s: String): Set<String> {

@@ -19,7 +19,7 @@
 
 ---
 
-## Öne Çıkan Özellikler (`v2.0.2`)
+## Öne Çıkan Özellikler (`v2.0.3`)
 
 - **5 Sekme · 87 Doğrulanmış Canlı Kaynak**
   - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV (+ YouTube), Yeni Yaşam
@@ -46,7 +46,7 @@
 ## Kurulum ve Kullanım
 
 ### Android (`KUPUR.apk`)
-- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v2.0.2)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
+- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v2.0.3)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
 - Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
 
 ### Windows (`KUPUR.exe`)
@@ -61,6 +61,10 @@
 ---
 
 ## Sürüm Geçmişi
+
+### `v2.0.3` — Tüm Dünya Basınında "Arşivde Aç" & Gerçek Kısmi İçerik Doğrulaması
+- **Tüm Dünya Basınında "Arşivde Aç ↗":** Yalnızca NY Times değil, Financial Times, The Economist, The Guardian, BBC, DW, Al Jazeera, Jacobin vb. tüm Dünya sekmesi haberlerinde okuma ekranında harici **Arşivde Aç ↗** düğmesi aktif edildi.
+- **Kısmi İçerik / Tam Metin Doğrulaması:** Financial Times / Economist gibi Wayback önizlemelerindeki kısa giriş ve abonelik tanıtım metinlerinin yanlışlıkla `Tam Metin` görünmesi giderildi; tüm platformlarda (`archive_recovery.py`, `ArchiveRecoveryEngine.kt`, `rss-proxy.js`, `app.js`) 900+ karakter / 4+ paragraf ve HTML paywall işaretçisi kontrolü ile önbellek sürüm yenilemesi (`v2:`) eklendi.
 
 ### `v2.0.2` — Okuyucu "Arşivde Aç" Harici Bağlantısı & URL Takip Parametresi Temizliği
 - **Kısmi İçerikte "Arşivde Aç ↗" Bağlantısı:** Okuma ekranında yalnızca kısmi içerik veya kısa özet (< 500 karakter / kesilme ibareli / RSS özeti) göründüğünde, takip parametreleri (`utm_*`, `fbclid`, `gclid`, `ref`, `smid`, `#hash`) temizlenmiş harici `archive.is` bağlantısını yeni sekmede açan **Arşivde Aç ↗** düğmesi eklendi.

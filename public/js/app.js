@@ -8,7 +8,7 @@
  * - Local live API + 24/7 static GitHub Pages compatibility
  */
 
-const APP_VERSION = '2.0.2';
+const APP_VERSION = '2.0.3';
 // Canlı Cloudflare Worker RSS Edge Proxy + Arka Plan Push Sunucusu (0 GitHub Actions cron maliyeti)
 const WEB_RSS_PROXY = 'https://kupur-rss-proxy.efecanaz36.workers.dev';
 
@@ -3597,25 +3597,26 @@ async function applyRecoveryResultToReader(art, data, opSeq) {
     return;
   }
 
-  state.readerRecovery = data;
-  renderReaderRecoveryBar(data, false);
+  const normalized = normalizeRecoveryCompleteness(data);
+  state.readerRecovery = normalized;
+  renderReaderRecoveryBar(normalized, false);
 
-  if (Array.isArray(data.paragraphs) && data.paragraphs.length) {
-    state.readerFullParasOrig = data.paragraphs;
-    if (data.image && $('reader-figure').classList.contains('hidden')) {
-      $('reader-image').src = data.image;
+  if (Array.isArray(normalized.paragraphs) && normalized.paragraphs.length) {
+    state.readerFullParasOrig = normalized.paragraphs;
+    if (normalized.image && $('reader-figure').classList.contains('hidden')) {
+      $('reader-image').src = normalized.image;
       $('reader-figure').classList.remove('hidden');
     }
     if (state.readerLang === 'tr' && isForeign(art)) {
       if (btn) btn.textContent = 'Tam metin Türkçeye çevriliyor...';
-      const trParas = await translateLiveOnDemand(data.paragraphs, art.lang || 'en');
+      const trParas = await translateLiveOnDemand(normalized.paragraphs, art.lang || 'en');
       if (state.readerOpSeq !== opSeq || !state.activeArticle || state.activeArticle.id !== art.id) {
         return;
       }
       if (trParas) state.readerFullParasTr = trParas.map((p) => decodeHtmlEntities(p));
     }
     renderReaderContent();
-    if (data.status === 'full') {
+    if (normalized.status === 'full') {
       btn?.classList.add('hidden');
     } else if (btn) {
       btn.disabled = false;
@@ -3625,7 +3626,7 @@ async function applyRecoveryResultToReader(art, data, opSeq) {
   } else if (btn) {
     btn.disabled = false;
     btn.textContent =
-      data.status === 'unavailable'
+      normalized.status === 'unavailable'
         ? 'Erişim Sağlanamadı — Orijinal Siteden Açın'
         : 'Tam Metni Okuma Modunda Getir';
   }
@@ -3733,7 +3734,10 @@ function syncReaderQueueBtn() {
 const TRACKING_QUERY_KEYS = new Set(['fbclid', 'gclid', 'ref', 'smid', 'mc_cid', 'mc_eid', 'igshid']);
 const TRUNCATION_TAIL_RE =
   /(?:\.\.\.|…|\[\.\.\.\]|\[…\]|\bread more\b|\bcontinue reading\b|\bdevamını oku\b|\bhaberin devamı\b)\s*[.!?»›↗]*\s*$/i;
-const PARTIAL_CONTENT_MIN_CHARS = 500;
+const PARTIAL_CONTENT_MIN_CHARS = 900;
+const PARTIAL_CONTENT_MIN_PARAS = 4;
+const CLIENT_PAYWALL_NOISE_RE =
+  /(subscribe to continue|already a subscriber|already have an account|sign in to read|log in to continue|create a free account|register for free|this article is for subscribers|unlock this article|continue reading with|try unlimited access|digital subscription|standard digital|unlock the editor.?s digest|explore more offers|become a subscriber|keep reading|read the full story|subscription required|abone olarak okuyun|okumaya devam etmek için|üye girişi yapın|per month for|cancel anytime)/i;
 
 function cleanTrackingParams(rawUrl = '') {
   const s = String(rawUrl || '').trim();
@@ -3772,9 +3776,14 @@ function buildArchiveOpenUrl(rawUrl = '') {
 
 function isPartialReaderContent(art, renderedParas) {
   if (!art) return false;
-  const text = (Array.isArray(renderedParas) ? renderedParas : []).join(' ').trim();
-  if (TRUNCATION_TAIL_RE.test(text)) return true;
+  const cleanParas = (Array.isArray(renderedParas) ? renderedParas : []).filter(
+    (p) => p && !CLIENT_PAYWALL_NOISE_RE.test(p)
+  );
+  const text = cleanParas.join(' ').trim();
+  const lastPara = cleanParas[cleanParas.length - 1] || '';
+  if (TRUNCATION_TAIL_RE.test(lastPara) && text.length < 1500) return true;
   if (text.length < PARTIAL_CONTENT_MIN_CHARS) return true;
+  if (cleanParas.length < PARTIAL_CONTENT_MIN_PARAS && text.length < 1100) return true;
   if (state.readerRecovery && (state.readerRecovery.status === 'partial' || state.readerRecovery.status === 'unavailable')) {
     return true;
   }
@@ -3782,11 +3791,40 @@ function isPartialReaderContent(art, renderedParas) {
   return false;
 }
 
+function normalizeRecoveryCompleteness(data) {
+  if (!data || typeof data !== 'object') return data;
+  const rawParas = Array.isArray(data.paragraphs) ? data.paragraphs : [];
+  const cleanParas = rawParas.filter((p) => p && !CLIENT_PAYWALL_NOISE_RE.test(p));
+  const totalChars = cleanParas.reduce((acc, p) => acc + p.length, 0);
+  const lastPara = cleanParas[cleanParas.length - 1] || '';
+  const looksTruncated = TRUNCATION_TAIL_RE.test(lastPara) && totalChars < 1500;
+  const isActuallyFull =
+    data.status === 'full' &&
+    !looksTruncated &&
+    ((cleanParas.length >= PARTIAL_CONTENT_MIN_PARAS && totalChars >= PARTIAL_CONTENT_MIN_CHARS) ||
+      (cleanParas.length >= 3 && totalChars >= 1100));
+
+  if (data.status === 'full' && !isActuallyFull) {
+    return {
+      ...data,
+      paragraphs: cleanParas,
+      status: cleanParas.length ? 'partial' : 'unavailable',
+      sourceType: cleanParas.length ? 'partial' : 'unavailable',
+      sourceLabel: cleanParas.length ? 'Kısmi İçerik' : 'Erişim Sağlanamadı',
+    };
+  }
+  if (cleanParas.length !== rawParas.length) {
+    return { ...data, paragraphs: cleanParas };
+  }
+  return data;
+}
+
 function syncReaderArchiveOpenBtn(art, renderedParas) {
   const btn = $('reader-open-archive-btn');
   if (!btn) return;
   const archiveUrl = art ? buildArchiveOpenUrl(art.link) : '';
-  const show = Boolean(archiveUrl && isPartialReaderContent(art, renderedParas));
+  // Always show external Archive link for all Dünya press articles, plus any partial/short article in other tabs
+  const show = Boolean(archiveUrl && (art.tab === 'dunya' || isPartialReaderContent(art, renderedParas)));
   if (show) {
     btn.href = safeHttpUrl(archiveUrl);
     btn.classList.remove('hidden');

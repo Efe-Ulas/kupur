@@ -13,7 +13,7 @@
  * - Secret (Android FCM için): FCM_SERVICE_ACCOUNT_JSON
  */
 
-const WORKER_VERSION = "2.0.0";
+const WORKER_VERSION = "2.0.3";
 const SOURCES_MANIFEST_URL =
   "https://raw.githubusercontent.com/Efe-Ulas/kupur/main/sources.json";
 const MAX_FEEDS_PER_CRON_BATCH = 28;
@@ -1000,10 +1000,13 @@ async function runScheduledPushScan(env) {
 
 /* ==================== SMART ARCHIVE & ARTICLE RECOVERY ENGINE (WEB/PWA) ==================== */
 const PAYWALL_OR_BLOCK_RE =
-  /(subscribe to continue reading|already a subscriber|create a free account to continue|sign in to read|continue reading with a subscription|subscribe to unlock|unlock this article|abone olarak okuyun|okumak için abone ol|üye girişi yapın|verify you are human|just a moment\.\.\.|cf-browser-verification|captcha|access denied|attention required!\s*\|\s*cloudflare|enable javascript and cookies)/i;
+  /(subscribe to continue|already a subscriber|already have an account|create a free account|register for free|sign in to read|log in to continue|continue reading with|subscribe to unlock|unlock this article|try unlimited access|unlimited access to|digital subscription|standard digital|print \+ digital|unlock the editor.?s digest|explore more offers|become a subscriber|keep reading|read the full story|subscription required|barrier-wrapper|paywall-barrier|o-banner--marketing|ft-subscription|regwall|metered-paywall|"isAccessibleForFree"\s*:\s*(?:false|"false")|abone olarak okuyun|okumak için abone ol|üye girişi yapın|verify you are human|just a moment\.\.\.|cf-browser-verification|captcha|access denied|attention required!\s*\|\s*cloudflare|enable javascript and cookies)/i;
 
 const BOILERPLATE_PARA_RE =
-  /^(tüm hakları saklıdır|all rights reserved|çerez politikası|cookie policy|abone ol|subscribe|bizi takip edin|follow us|ilgili haberler|related articles|share this article|reklam|advertisement)/i;
+  /^(tüm hakları saklıdır|all rights reserved|çerez politikası|cookie policy|abone ol|subscribe|bizi takip edin|follow us|ilgili haberler|related articles|share this article|reklam|advertisement|try unlimited access|manage cookies|accept all cookies|already have an account|register for free|explore more offers)/i;
+
+const TRUNCATION_TAIL_RE =
+  /(?:\.\.\.|…|\[\.\.\.\]|\[…\]|\bread more\b|\bcontinue reading\b|\bdevamını oku\b|\bhaberin devamı\b)\s*[.!?»›↗]*\s*$/i;
 
 function extractArticleFromHtml(html) {
   if (!html) return { title: "", image: "", paragraphs: [] };
@@ -1040,7 +1043,7 @@ function extractArticleFromHtml(html) {
   while ((m = pRx.exec(scope)) !== null && paragraphs.length < 40) {
     const txt = decodeBasicEntities(m[1]);
     if (txt.length < 42) continue;
-    if (BOILERPLATE_PARA_RE.test(txt)) continue;
+    if (BOILERPLATE_PARA_RE.test(txt) || PAYWALL_OR_BLOCK_RE.test(txt)) continue;
     const key = txt.slice(0, 70).toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -1049,12 +1052,16 @@ function extractArticleFromHtml(html) {
   return { title, image, paragraphs };
 }
 
-function isBlockedOrPaywalled(html, paragraphs) {
-  const joined = (paragraphs || []).join(" ");
-  if (joined.length >= 900 && (paragraphs || []).length >= 5) return false;
-  if (PAYWALL_OR_BLOCK_RE.test((html || "").slice(0, 12000))) return true;
-  if (PAYWALL_OR_BLOCK_RE.test(joined)) return true;
-  return false;
+function isSubstantiveArticleWorker(html, paragraphs) {
+  if (!Array.isArray(paragraphs) || !paragraphs.length) return false;
+  const totalChars = paragraphs.reduce((acc, p) => acc + p.length, 0);
+  const last = paragraphs[paragraphs.length - 1] || "";
+  if (TRUNCATION_TAIL_RE.test(last) && totalChars < 1500) return false;
+  const hasPaywall = PAYWALL_OR_BLOCK_RE.test((html || "").slice(0, 140000));
+  if (hasPaywall) {
+    return paragraphs.length >= 6 && totalChars >= 1800;
+  }
+  return (paragraphs.length >= 4 && totalChars >= 900) || (paragraphs.length >= 3 && totalChars >= 1100);
 }
 
 function matchesExpectedArticle(expectedTitle, candidateTitle, paragraphs) {
@@ -1106,8 +1113,7 @@ async function recoverArticleWorker(targetUrl, expectedTitle = "") {
       const html = (await resp.text()).slice(0, 220000);
       const parsed = extractArticleFromHtml(html);
       const totalChars = parsed.paragraphs.reduce((acc, p) => acc + p.length, 0);
-      const blocked = isBlockedOrPaywalled(html, parsed.paragraphs);
-      if (!blocked && (totalChars >= 280 || parsed.paragraphs.length >= 3)) {
+      if (isSubstantiveArticleWorker(html, parsed.paragraphs)) {
         return {
           ok: true,
           status: "full",
@@ -1126,6 +1132,8 @@ async function recoverArticleWorker(targetUrl, expectedTitle = "") {
           title: parsed.title || expectedTitle,
           image: parsed.image,
           paragraphs: parsed.paragraphs,
+          archiveUrl: "",
+          archivedAt: "",
         };
       }
     }
@@ -1166,9 +1174,8 @@ async function recoverArticleWorker(targetUrl, expectedTitle = "") {
             const wHtml = (await wResp.text()).slice(0, 220000);
             const parsed = extractArticleFromHtml(wHtml);
             const totalChars = parsed.paragraphs.reduce((acc, p) => acc + p.length, 0);
-            if (isBlockedOrPaywalled(wHtml, parsed.paragraphs)) continue;
             if (!matchesExpectedArticle(expectedTitle, parsed.title, parsed.paragraphs)) continue;
-            if (totalChars >= 260 || parsed.paragraphs.length >= 3) {
+            if (isSubstantiveArticleWorker(wHtml, parsed.paragraphs)) {
               return {
                 ok: true,
                 status: "full",
@@ -1180,6 +1187,15 @@ async function recoverArticleWorker(targetUrl, expectedTitle = "") {
                 title: parsed.title || expectedTitle,
                 image: parsed.image,
                 paragraphs: parsed.paragraphs,
+              };
+            }
+            if (totalChars >= 120 && (!partialCandidate || totalChars > partialCandidate.paragraphs.reduce((a, p) => a + p.length, 0))) {
+              partialCandidate = {
+                title: parsed.title || expectedTitle,
+                image: parsed.image,
+                paragraphs: parsed.paragraphs,
+                archiveUrl: viewUrl,
+                archivedAt: formatWaybackTimestamp(ts),
               };
             }
           } catch {
@@ -1200,8 +1216,8 @@ async function recoverArticleWorker(targetUrl, expectedTitle = "") {
       sourceType: "partial",
       sourceLabel: "Kısmi İçerik",
       originalUrl: targetUrl,
-      archiveUrl: "",
-      archivedAt: "",
+      archiveUrl: partialCandidate.archiveUrl || "",
+      archivedAt: partialCandidate.archivedAt || "",
       title: partialCandidate.title,
       image: partialCandidate.image,
       paragraphs: partialCandidate.paragraphs,

@@ -338,17 +338,22 @@ class TestSmartArchiveRecoveryEngine(unittest.TestCase):
         self._tmp.cleanup()
 
     def _long_html(self, title: str, body_topic: str) -> bytes:
-        p1 = f"{body_topic} " + "Independent journalists documented key economic and political developments across the region in detail. " * 3
-        p2 = "Analysts noted that labor unions and civic organizations released joint statements calling for transparency and public oversight. " * 3
-        html = f"<html><head><title>{title}</title><meta property='og:title' content='{title}'/></head><body><article><p>{p1}</p><p>{p2}</p></article></body></html>"
+        p1 = f"{body_topic} " + "Independent journalists documented key economic and political developments across the region in detail over several weeks. " * 3
+        p2 = "Analysts noted that labor unions and civic organizations released joint statements calling for transparency and public oversight across institutions. " * 3
+        p3 = "Parliamentary committees reviewed budget documents and diplomatic cables showing prolonged negotiations between regional capitals and international partners. " * 3
+        p4 = "Civil society observers emphasized that long-term accountability depends on open access to primary reporting and verifiable public archives. " * 3
+        html = f"<html><head><title>{title}</title><meta property='og:title' content='{title}'/></head><body><article><p>{p1}</p><p>{p2}</p><p>{p3}</p><p>{p4}</p></article></body></html>"
         return html.encode("utf-8")
 
     def test_stage1_original_article_success_and_cache_hit(self):
         url = "https://www.theguardian.com/world/2026/global-labor-report"
         paras = [
-            "Workers across European ports organized coordinated actions demanding fair wages and safer shifts throughout the quarter.",
-            "Union spokespeople emphasized that inflation and automation pressures require binding collective bargaining protections nationwide.",
-            "Regional labor federations confirmed that negotiations will continue next week under independent mediation.",
+            "Workers across European ports organized coordinated actions demanding fair wages, predictable schedules, and safer shifts throughout the quarter according to federation delegates.",
+            "Union spokespeople emphasized that inflation and rapid automation pressures require binding collective bargaining protections nationwide across logistics and maritime hubs.",
+            "Regional labor federations confirmed that negotiations with transport ministries and port authorities will continue next week under independent public mediation.",
+            "Economists tracking supply chains noted that collective agreements in northern ports have historically set wage benchmarks for related manufacturing sectors.",
+            "Local solidarity committees announced public forums to share worker testimonies and publish updated safety inspection reports ahead of the next bargaining round.",
+            "Independent policy researchers added that coordinated regional negotiations across maritime corridors often reshape national labor standards well beyond the initial port dispute.",
         ]
         with mock.patch("archive_recovery.is_safe_public_url", return_value=True), \
              mock.patch("archive_recovery.extract_article_text", return_value={"title": "Global Labor Report", "image": "", "paragraphs": paras}) as mock_ext:
@@ -474,6 +479,38 @@ class TestSmartArchiveRecoveryEngine(unittest.TestCase):
             self.assertTrue(archive_recovery._is_cache_fresh(res_unavail, res_unavail["checkedAt"] + 600))
             self.assertFalse(archive_recovery._is_cache_fresh(res_unavail, res_unavail["checkedAt"] + archive_recovery.TTL_FAILED_SEC + 5))
 
+    def test_ft_paywall_teaser_in_wayback_marked_partial_not_full(self):
+        url = "https://www.ft.com/content/cuban-drone-programme"
+        cdx_rows = [
+            ["timestamp", "original", "statuscode", "mimetype"],
+            ["20270101213100", url, "200", "text/html"],
+        ]
+        ft_paywall_html = (
+            "<html><head><title>US spy chiefs outline Cuban drone programme</title>"
+            "<script type='application/ld+json'>{\"isAccessibleForFree\":false}</script></head>"
+            "<body><article>"
+            "<p>US intelligence officials briefed lawmakers on Cuban drone developments as political pressure mounted in Washington over recent strikes.</p>"
+            "<p>The closed-door assessment comes amid growing scrutiny from congressional committees over the legal basis for military operations.</p>"
+            "<p>Try unlimited access to Financial Times with Standard Digital. Already have an account? Log in to continue reading.</p>"
+            "</article></body></html>"
+        ).encode("utf-8")
+
+        def fake_fetch(target, **kwargs):
+            if "cdx/search/cdx" in target:
+                return json.dumps(cdx_rows).encode("utf-8"), "application/json", target
+            if "web.archive.org/web/" in target:
+                return ft_paywall_html, "text/html", target
+            raise TimeoutError("archive.today skipped")
+
+        with mock.patch("archive_recovery.is_safe_public_url", return_value=True), \
+             mock.patch("archive_recovery.extract_article_text", side_effect=TimeoutError("origin paywall")), \
+             mock.patch("archive_recovery.fetch_url", side_effect=fake_fetch):
+            res = archive_recovery.recover_article(url, expected_title="US spy chiefs outline Cuban drone programme")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["status"], "partial")
+            self.assertEqual(res["sourceLabel"], "Kısmi İçerik")
+            self.assertNotIn("Try unlimited access", " ".join(res["paragraphs"]))
+
     def test_cross_platform_v2_symbols_present(self):
         kt_archive = (ROOT / "android-app" / "app" / "src" / "main" / "java" / "com" / "kupur" / "app" / "ArchiveRecoveryEngine.kt").read_text(encoding="utf-8")
         kt_feed = (ROOT / "android-app" / "app" / "src" / "main" / "java" / "com" / "kupur" / "app" / "FeedEngine.kt").read_text(encoding="utf-8")
@@ -490,6 +527,8 @@ class TestSmartArchiveRecoveryEngine(unittest.TestCase):
         self.assertIn("cleanTrackingParams", app_js)
         self.assertIn("buildArchiveOpenUrl", app_js)
         self.assertIn("isPartialReaderContent", app_js)
+        self.assertIn("normalizeRecoveryCompleteness", app_js)
+        self.assertIn("art.tab === 'dunya'", app_js)
         index_html = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="reader-open-archive-btn"', index_html)
         self.assertIn('target="_blank" rel="noopener noreferrer"', index_html)

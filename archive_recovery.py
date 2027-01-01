@@ -43,7 +43,15 @@ _INFLIGHT_EVENTS: dict[str, threading.Event] = {}
 _INFLIGHT_RESULTS: dict[str, dict[str, Any]] = {}
 
 _PAYWALL_STUB_RE = re.compile(
-    r"(subscribe to continue|already a subscriber|sign in to read|create a free account|this article is for subscribers|unlock this article|continue reading with a|abone olarak okuyun|okumaya devam etmek için)",
+    r"(subscribe to continue|already a subscriber|already have an account|sign in to read|log in to continue|create a free account|register for free|this article is for subscribers|unlock this article|continue reading with|try unlimited access|unlimited access to|digital subscription|standard digital|print \+ digital|unlock the editor.?s digest|explore more offers|become a subscriber|keep reading|read the full story|for full access|subscription required|abone olarak okuyun|okumaya devam etmek için|üye girişi yapın|for \$\d+|per month for|cancel anytime|manage cookies|accept all cookies)",
+    re.IGNORECASE,
+)
+_PAYWALL_HTML_MARKER_RE = re.compile(
+    r"(barrier-wrapper|paywall-barrier|o-banner--marketing|ft-subscription|subscribe to unlock|subscribe to continue reading|already a subscriber|unlock this article|try unlimited access|register to continue reading|regwall|metered-paywall|piano-offer|tp-modal|\"isAccessibleForFree\"\s*:\s*(?:false|\"false\"))",
+    re.IGNORECASE,
+)
+_TRUNCATION_TAIL_RE = re.compile(
+    r"(?:\.\.\.|…|\[\.\.\.\]|\[…\]|\bread more\b|\bcontinue reading\b|\bdevamını oku\b|\bhaberin devamı\b)\s*[.!?»›↗]*\s*$",
     re.IGNORECASE,
 )
 _CAPTCHA_RE = re.compile(
@@ -62,7 +70,7 @@ SOURCE_LABELS = {
 
 
 def _url_key(url: str) -> str:
-    return hashlib.sha1(url.strip().encode("utf-8")).hexdigest()[:20]
+    return "v2:" + hashlib.sha1(url.strip().encode("utf-8")).hexdigest()[:20]
 
 
 def _content_hash(paragraphs: list[str]) -> str:
@@ -107,12 +115,22 @@ def _is_cache_fresh(entry: dict[str, Any], now: float) -> bool:
     return (now - checked) < TTL_FAILED_SEC
 
 
-def _is_substantive_article(paragraphs: list[str]) -> bool:
+def _is_substantive_article(paragraphs: list[str], html_hint: str = "") -> bool:
     if not paragraphs:
         return False
     clean = [p for p in paragraphs if not _PAYWALL_STUB_RE.search(p)]
+    if not clean:
+        return False
     total_chars = sum(len(p) for p in clean)
-    return len(clean) >= 2 and total_chars >= 280
+    last_para = clean[-1].strip()
+    if _TRUNCATION_TAIL_RE.search(last_para) and total_chars < 1500:
+        return False
+    has_paywall_marker = bool(html_hint and _PAYWALL_HTML_MARKER_RE.search(html_hint))
+    if has_paywall_marker:
+        # Paywall-gated pages frequently leak 1-3 lead paragraphs before the barrier;
+        # require substantial full-article depth before claiming "full".
+        return len(clean) >= 6 and total_chars >= 1800
+    return (len(clean) >= 4 and total_chars >= 900) or (len(clean) >= 3 and total_chars >= 1100)
 
 
 def _tokenize_title(text: str) -> set[str]:
@@ -243,12 +261,12 @@ def _stage2_wayback(url: str, expected_title: str) -> dict[str, Any] | None:
                 continue
             if not _matches_expected_article(expected_title, pg_title, paras, url, final_url):
                 continue
-            is_full = _is_substantive_article(paras)
+            is_full = _is_substantive_article(paras, html_text)
             return {
                 "ok": True,
                 "status": "full" if is_full else "partial",
-                "sourceType": "wayback",
-                "sourceLabel": SOURCE_LABELS["wayback"],
+                "sourceType": "wayback" if is_full else "partial",
+                "sourceLabel": SOURCE_LABELS["wayback"] if is_full else SOURCE_LABELS["partial"],
                 "originalUrl": url,
                 "archiveUrl": snap_view_url,
                 "archivedAt": _format_wayback_ts(ts),
@@ -274,12 +292,12 @@ def _stage3_archive_today(url: str, expected_title: str) -> dict[str, Any] | Non
             return None
         if not _matches_expected_article(expected_title, pg_title, paras, url, final_url):
             return None
-        is_full = _is_substantive_article(paras)
+        is_full = _is_substantive_article(paras, html_text)
         return {
             "ok": True,
             "status": "full" if is_full else "partial",
-            "sourceType": "archive_today",
-            "sourceLabel": SOURCE_LABELS["archive_today"],
+            "sourceType": "archive_today" if is_full else "partial",
+            "sourceLabel": SOURCE_LABELS["archive_today"] if is_full else SOURCE_LABELS["partial"],
             "originalUrl": url,
             "archiveUrl": final_url,
             "archivedAt": "",
