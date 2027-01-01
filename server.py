@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_summary import get_public_ai_status, save_ai_settings, summarize_articles
+from archive_recovery import recover_article
 from fetcher import (
     discover_feed_url,
     enrich_foreign_translations,
@@ -56,7 +57,7 @@ PUBLIC_DIR = ROOT / "public"
 SOURCES_PATH = ROOT / "sources.json"
 CACHE_PATH = PUBLIC_DIR / "data" / "feeds.json"
 ALERTS_PREFS_PATH = ROOT / ".alert_prefs.json"
-APP_VERSION = "1.9.2"
+APP_VERSION = "2.0.0"
 GITHUB_REPO = "Efe-Ulas/kupur"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_MAIN_ZIP_URL = f"https://github.com/{GITHUB_REPO}/archive/refs/heads/main.zip"
@@ -582,11 +583,12 @@ class BultenHandler(BaseHTTPRequestHandler):
             if not self._require_local():
                 return
             url = qs.get("url", [""])[0].strip()
+            title = qs.get("title", [""])[0].strip()
             if not is_safe_public_url(url):
                 self._send_json({"ok": False, "error": "Geçersiz veya izin verilmeyen URL"}, status=HTTPStatus.BAD_REQUEST)
                 return
             try:
-                result = extract_article_text(url)
+                result = recover_article(url, expected_title=title)
                 self._send_json(result)
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_GATEWAY)
@@ -597,6 +599,27 @@ class BultenHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
+
+        if path == "/api/article/recover":
+            if not self._require_local():
+                return
+            try:
+                body = self._read_json_body()
+                url = str(body.get("url") or "").strip()
+                if not is_safe_public_url(url):
+                    self._send_json({"ok": False, "error": "Geçersiz veya izin verilmeyen URL"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                res = recover_article(
+                    url=url,
+                    expected_title=str(body.get("title") or ""),
+                    rss_content=str(body.get("rssContent") or ""),
+                    rss_summary=str(body.get("rssSummary") or ""),
+                    force=bool(body.get("force", False)),
+                )
+                self._send_json(res)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_GATEWAY)
+            return
 
         if path == "/api/discover":
             if not self._require_local():

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" rel="stylesheet" /></noscript>
-  <link rel="stylesheet" href="./css/app.css?v=15" />
+  <link rel="stylesheet" href="./css/app.css?v=16" />
 </head>
 <body>
   <div class="paper-grain" aria-hidden="true"></div>
@@ -202,7 +202,7 @@
         <div class="colophon-left">
           <span class="colophon-brand">KÜPÜR</span>
           <span class="colophon-sep" aria-hidden="true">·</span>
-          <span class="mono" id="colophon-version">v1.9.2</span>
+          <span class="mono" id="colophon-version">v2.0.0</span>
           <span class="colophon-sep" aria-hidden="true">·</span>
           <button type="button" class="text-btn colophon-about-btn" id="btn-open-about">Hakkında</button>
         </div>
@@ -280,6 +280,18 @@
           <div class="seg-group">
             <button type="button" class="seg-btn" id="reader-lang-orig">Orijinal</button>
             <button type="button" class="seg-btn active" id="reader-lang-tr">Türkçe Çeviri</button>
+          </div>
+        </div>
+
+        <!-- Smart Archive Recovery Status Bar -->
+        <div class="reader-recovery-bar hidden" id="reader-recovery-bar" role="status" aria-live="polite">
+          <div class="reader-recovery-left">
+            <span class="recovery-pill" id="reader-recovery-badge">Orijinal Kaynak</span>
+            <span class="recovery-completeness mono hidden" id="reader-recovery-status">Tam Metin</span>
+            <span class="recovery-date mono hidden" id="reader-recovery-date"></span>
+          </div>
+          <div class="reader-recovery-right">
+            <a class="recovery-link hidden" id="reader-archive-link" href="#" target="_blank" rel="noopener noreferrer">Arşiv Kopyası ↗</a>
           </div>
         </div>
 
@@ -465,7 +477,7 @@
         <section class="about-box" id="about-box" aria-label="Uygulama Hakkında">
           <div class="about-head">
             <span class="mono about-kicker">HAKKINDA</span>
-            <span class="mono about-version-pill" id="about-version">v1.9.2</span>
+            <span class="mono about-version-pill" id="about-version">v2.0.0</span>
           </div>
           <div class="about-app-title">KÜPÜR — Bağımsız Medya Masası</div>
           <div class="about-meta-grid">
@@ -597,6 +609,6 @@
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=22"></script>
+  <script type="module" src="./js/app.js?v=24"></script>
 </body>
 </html>

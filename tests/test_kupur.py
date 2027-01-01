@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 import unittest
 import urllib.parse
 from pathlib import Path
 from unittest import mock
 
+import archive_recovery
 import fetcher
 import server
+import tts_engine
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -133,6 +136,304 @@ class TestWorkerAndCatalogIntegrity(unittest.TestCase):
         worker_js = (ROOT / "cloudflare-worker" / "rss-proxy.js").read_text(encoding="utf-8")
         for sym in ("isClickbaitHeadline", "fetchArticleLeadText", "rewriteClickbaitWithAi", "curateTopNotifications", "scoreNewsworthiness", "pendingItems"):
             self.assertIn(sym, worker_js)
+
+
+class TestTurkishTtsPronunciationAndAsyncBridge(unittest.TestCase):
+    def test_audio_wav_exact_sentence_acronyms_and_names(self):
+        raw = "Başbakanı Gadi Eisenkot'la telefonda İran konusunu görüştüğü belirtildi. Son günlerde ABD'nin İran'a yeniden saldırı başlatacağı konuşuluyor."
+        norm = tts_engine.normalize_for_tts(raw, lang="tr")
+        self.assertIn("Ayzenkot'la", norm)
+        self.assertIn("A Be De'nin", norm)
+        self.assertNotIn("ABD'nin", norm)
+
+    def test_turkish_acronyms_units_and_fallback_consonants(self):
+        sample = "TBMM'de CHP'li vekiller, TÖP'ün ve DİSK'in çağrısıyla SGK'nın %15 ve 250 TL düzenlemesini, AB'nin BM'ye 10 km mesafedeki TDK kararını eleştirdi."
+        norm = tts_engine.normalize_for_tts(sample, lang="tr")
+        self.assertIn("Te Be Me Me'de", norm)
+        self.assertIn("Ce He Pe'li", norm)
+        self.assertIn("Töp'ün", norm)
+        self.assertIn("Disk'in", norm)
+        self.assertIn("Se Ge Ka'nın", norm)
+        self.assertIn("yüzde 15", norm)
+        self.assertIn("Türk lirası", norm)
+        self.assertIn("A Be'nin", norm)
+        self.assertIn("Be Me'ye", norm)
+        self.assertIn("10 kilometre", norm)
+        self.assertIn("Te De Ka", norm)
+
+    def test_android_non_blocking_async_translate_and_extract(self):
+        main_kt = (ROOT / "android-app" / "app" / "src" / "main" / "java" / "com" / "kupur" / "app" / "MainActivity.kt").read_text(encoding="utf-8")
+        app_js = (ROOT / "public" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("fun translateAsync(", main_kt)
+        self.assertIn("fun extractArticleAsync(", main_kt)
+        self.assertIn("A Be De", main_kt)
+        self.assertIn("Ayzenkot", main_kt)
+        self.assertIn("callAndroidAsync('translateAsync'", app_js)
+        self.assertIn("callAndroidAsync('extractArticleAsync'", app_js)
+
+
+class TestTopOfficialOnlyArchitecture(unittest.TestCase):
+    def setUp(self):
+        self.cfg = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))
+        self.sources_by_id = {s["id"]: s for s in self.cfg["sources"]}
+
+    def test_no_google_or_bing_news_in_top_tab_and_schema_complete(self):
+        top_sources = [s for s in self.cfg["sources"] if s.get("tab") == "top"]
+        self.assertGreaterEqual(len(top_sources), 8)
+        for src in top_sources:
+            url = str(src.get("url") or "")
+            self.assertNotIn("news.google.com", url, f"Third-party Google News found in {src['id']}")
+            self.assertNotIn("bing.com", url, f"Third-party Bing News found in {src['id']}")
+            self.assertIn("official_sources", src)
+            self.assertIn("officialDomains", src)
+            self.assertTrue(src.get("source_verified", False))
+            for fb in src.get("fallbackUrls") or []:
+                self.assertNotIn("news.google.com", fb)
+
+    def test_other_tabs_untouched(self):
+        counts = {}
+        for s in self.cfg["sources"]:
+            counts[s["tab"]] = counts.get(s["tab"], 0) + 1
+        self.assertGreaterEqual(counts.get("sol", 0), 20)
+        self.assertGreaterEqual(counts.get("turkiye", 0), 12)
+        self.assertGreaterEqual(counts.get("yerel", 0), 20)
+        self.assertGreaterEqual(counts.get("dunya", 0), 12)
+
+    def test_no_website_area_accepts_official_social_rejects_third_party_news(self):
+        src = self.sources_by_id["kampus-cadilari"]
+        self.assertIsNone(src.get("website"))
+        self.assertEqual(src.get("url"), "")
+        # Official Instagram / X accepted
+        self.assertTrue(
+            fetcher.is_official_top_item(
+                {"tab": "top", "link": "https://www.instagram.com/kampuscadilari/p/ABC123/"}, src
+            )
+        )
+        self.assertTrue(
+            fetcher.is_official_top_item(
+                {"tab": "top", "link": "https://x.com/KampusCadilari/status/12345"}, src
+            )
+        )
+        # Third-party press mentioning Kampüs Cadıları MUST be rejected
+        for third_party in (
+            "https://bianet.org/haber/kampus-cadilari-aciklama-yapti-123",
+            "https://www.birgun.net/haber/kampus-cadilari-yuruyusu-456",
+            "https://news.google.com/rss/articles/CBMi123",
+        ):
+            self.assertFalse(
+                fetcher.is_official_top_item({"tab": "top", "link": third_party}, src),
+                f"Should reject third-party link {third_party}",
+            )
+
+    def test_youtube_only_area_accepts_youtube_rejects_press(self):
+        src = self.sources_by_id["her-yer-cocuk"]
+        self.assertTrue(
+            fetcher.is_official_top_item(
+                {"tab": "top", "link": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}, src
+            )
+        )
+        self.assertFalse(
+            fetcher.is_official_top_item(
+                {"tab": "top", "link": "https://www.evrensel.net/haber/her-yer-cocuk-atolyesi"}, src
+            )
+        )
+
+    def test_multi_channel_area_accepts_own_domain_rejects_lookalike(self):
+        src = self.sources_by_id["top-parti"]
+        self.assertTrue(
+            fetcher.is_official_top_item(
+                {"tab": "top", "link": "https://toplumsalozgurluk.org/aciklama-1"}, src
+            )
+        )
+        self.assertFalse(
+            fetcher.is_official_top_item(
+                {"tab": "top", "link": "https://fake-toplumsalozgurluk.org/aciklama-1"}, src
+            )
+        )
+
+    def test_unverified_or_empty_area_returns_clean_empty_without_fallback(self):
+        fake_unverified = {
+            "id": "test-unverified",
+            "name": "Test Alan",
+            "tab": "top",
+            "url": "",
+            "source_verified": False,
+            "officialDomains": [],
+            "official_sources": {},
+        }
+        items, status = fetcher.fetch_source(fake_unverified)
+        self.assertEqual(items, [])
+        self.assertTrue(status["ok"])
+        self.assertEqual(status["count"], 0)
+
+        # Kampüs Cadıları (no RSS/YouTube/Telegram) returns clean empty list, never calls Google News
+        with mock.patch("fetcher.fetch_url") as mock_fetch:
+            items2, status2 = fetcher.fetch_source(self.sources_by_id["kampus-cadilari"])
+            self.assertEqual(items2, [])
+            self.assertTrue(status2["ok"])
+            mock_fetch.assert_not_called()
+
+
+class TestSmartArchiveRecoveryEngine(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._orig_cache_path = archive_recovery.ARCHIVE_CACHE_PATH
+        archive_recovery.ARCHIVE_CACHE_PATH = Path(self._tmp.name) / ".cache_archive.json"
+
+    def tearDown(self):
+        archive_recovery.ARCHIVE_CACHE_PATH = self._orig_cache_path
+        self._tmp.cleanup()
+
+    def _long_html(self, title: str, body_topic: str) -> bytes:
+        p1 = f"{body_topic} " + "Independent journalists documented key economic and political developments across the region in detail. " * 3
+        p2 = "Analysts noted that labor unions and civic organizations released joint statements calling for transparency and public oversight. " * 3
+        html = f"<html><head><title>{title}</title><meta property='og:title' content='{title}'/></head><body><article><p>{p1}</p><p>{p2}</p></article></body></html>"
+        return html.encode("utf-8")
+
+    def test_stage1_original_article_success_and_cache_hit(self):
+        url = "https://www.theguardian.com/world/2026/global-labor-report"
+        paras = [
+            "Workers across European ports organized coordinated actions demanding fair wages and safer shifts throughout the quarter.",
+            "Union spokespeople emphasized that inflation and automation pressures require binding collective bargaining protections nationwide.",
+            "Regional labor federations confirmed that negotiations will continue next week under independent mediation.",
+        ]
+        with mock.patch("archive_recovery.is_safe_public_url", return_value=True), \
+             mock.patch("archive_recovery.extract_article_text", return_value={"title": "Global Labor Report", "image": "", "paragraphs": paras}) as mock_ext:
+            res1 = archive_recovery.recover_article(url, expected_title="Global Labor Report")
+            self.assertTrue(res1["ok"])
+            self.assertEqual(res1["status"], "full")
+            self.assertEqual(res1["sourceType"], "original")
+            self.assertEqual(res1["sourceLabel"], "Orijinal Kaynak")
+            self.assertFalse(res1["fromCache"])
+            self.assertTrue(res1["contentHash"])
+
+            # Second call MUST hit persistent cache without re-fetching
+            res2 = archive_recovery.recover_article(url, expected_title="Global Labor Report")
+            self.assertTrue(res2["fromCache"])
+            self.assertEqual(res2["contentHash"], res1["contentHash"])
+            self.assertEqual(mock_ext.call_count, 1)
+
+    def test_stage2_wayback_picks_newest_valid_snapshot(self):
+        url = "https://www.nytimes.com/2026/05/climate-summit-agreement"
+        cdx_rows = [
+            ["timestamp", "original", "statuscode", "mimetype"],
+            ["20260501080000", url, "200", "text/html"],
+            ["20260503143000", url, "200", "text/html"],
+        ]
+
+        def fake_fetch(target, **kwargs):
+            if "cdx/search/cdx" in target:
+                return json.dumps(cdx_rows).encode("utf-8"), "application/json", target
+            if "20260503143000" in target:
+                return self._long_html("Climate Summit Agreement Reached", "Climate summit delegates finalized emissions targets."), "text/html", target
+            raise RuntimeError("Should prefer newest snapshot first")
+
+        with mock.patch("archive_recovery.is_safe_public_url", return_value=True), \
+             mock.patch("archive_recovery.extract_article_text", side_effect=TimeoutError("Origin unreachable")), \
+             mock.patch("archive_recovery.fetch_url", side_effect=fake_fetch):
+            res = archive_recovery.recover_article(url, expected_title="Climate Summit Agreement")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["status"], "full")
+            self.assertEqual(res["sourceType"], "wayback")
+            self.assertEqual(res["sourceLabel"], "Wayback Archive")
+            self.assertEqual(res["archivedAt"], "2026-05-03T14:30:00Z")
+            self.assertIn("20260503143000", res["archiveUrl"])
+
+    def test_stage2_rejects_wrong_article_mismatch(self):
+        url = "https://www.ft.com/content/12345-europe-energy-crisis"
+        cdx_rows = [
+            ["timestamp", "original", "statuscode", "mimetype"],
+            ["20260504100000", "https://www.ft.com/different-page", "200", "text/html"],
+        ]
+
+        def fake_fetch(target, **kwargs):
+            if "cdx/search/cdx" in target:
+                return json.dumps(cdx_rows).encode("utf-8"), "application/json", target
+            if "web.archive.org/web/" in target:
+                return self._long_html("Unrelated Cooking Recipe Pasta", "Boil water and add olive oil for Italian pasta."), "text/html", "https://web.archive.org/web/20260504100000/https://www.ft.com/different-page"
+            raise TimeoutError("Archive.today timeout")
+
+        with mock.patch("archive_recovery.is_safe_public_url", return_value=True), \
+             mock.patch("archive_recovery.extract_article_text", side_effect=TimeoutError("origin down")), \
+             mock.patch("archive_recovery.fetch_url", side_effect=fake_fetch):
+            res = archive_recovery.recover_article(url, expected_title="Europe Energy Crisis Deepens")
+            self.assertNotEqual(res["sourceType"], "wayback")
+            self.assertEqual(res["status"], "unavailable")
+
+    def test_stage3_archive_today_and_captcha_skip(self):
+        url = "https://www.economist.com/finance/2026/central-banks-shift"
+
+        def fake_fetch_ok(target, **kwargs):
+            if "cdx/search/cdx" in target:
+                return b"[]", "application/json", target
+            if "archive.today" in target:
+                return self._long_html("Central Banks Policy Shift", "Central banks signaled cautious adjustments to interest rates."), "text/html", "https://archive.today/xyz99"
+            raise RuntimeError("unexpected")
+
+        with mock.patch("archive_recovery.is_safe_public_url", return_value=True), \
+             mock.patch("archive_recovery.extract_article_text", side_effect=TimeoutError("origin timeout")), \
+             mock.patch("archive_recovery.fetch_url", side_effect=fake_fetch_ok):
+            res = archive_recovery.recover_article(url, expected_title="Central Banks Policy Shift")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["sourceType"], "archive_today")
+            self.assertEqual(res["archiveUrl"], "https://archive.today/xyz99")
+
+        # CAPTCHA on archive.today MUST be skipped cleanly without bypassing
+        def fake_fetch_captcha(target, **kwargs):
+            if "cdx/search/cdx" in target:
+                return b"[]", "application/json", target
+            if "archive.today" in target:
+                return b"<html><body>Just a moment... cf-challenge captcha verification</body></html>", "text/html", target
+            raise RuntimeError("unexpected")
+
+        with mock.patch("archive_recovery.is_safe_public_url", return_value=True), \
+             mock.patch("archive_recovery.extract_article_text", side_effect=TimeoutError("origin timeout")), \
+             mock.patch("archive_recovery.fetch_url", side_effect=fake_fetch_captcha):
+            res_cap = archive_recovery.recover_article(url + "-captcha", expected_title="Central Banks Policy Shift")
+            self.assertFalse(res_cap["ok"])
+            self.assertEqual(res_cap["status"], "unavailable")
+
+    def test_paywall_stub_never_bypassed_falls_back_honestly_to_partial_or_rss(self):
+        url = "https://www.nytimes.com/2026/05/paywalled-analysis"
+        paywall_stub = ["Subscribe to continue reading this article. Already a subscriber? Sign in to read."]
+
+        with mock.patch("archive_recovery.is_safe_public_url", return_value=True), \
+             mock.patch("archive_recovery.extract_article_text", return_value={"title": "Paywalled Analysis", "image": "", "paragraphs": paywall_stub}), \
+             mock.patch("archive_recovery.fetch_url", side_effect=TimeoutError("archive timeout")):
+            # Summary-only fallback -> honest partial
+            res_partial = archive_recovery.recover_article(
+                url,
+                expected_title="Paywalled Analysis",
+                rss_summary="A concise publisher-supplied summary describing the main diplomatic negotiation outcomes.",
+            )
+            self.assertTrue(res_partial["ok"])
+            self.assertEqual(res_partial["status"], "partial")
+            self.assertEqual(res_partial["sourceLabel"], "Kısmi İçerik")
+
+            # Unavailable everywhere -> honest unavailable with 30-min short TTL
+            res_unavail = archive_recovery.recover_article(
+                url + "-empty",
+                expected_title="Paywalled Analysis",
+            )
+            self.assertFalse(res_unavail["ok"])
+            self.assertEqual(res_unavail["status"], "unavailable")
+            self.assertEqual(res_unavail["sourceLabel"], "Erişim Sağlanamadı")
+            self.assertTrue(archive_recovery._is_cache_fresh(res_unavail, res_unavail["checkedAt"] + 600))
+            self.assertFalse(archive_recovery._is_cache_fresh(res_unavail, res_unavail["checkedAt"] + archive_recovery.TTL_FAILED_SEC + 5))
+
+    def test_cross_platform_v2_symbols_present(self):
+        kt_archive = (ROOT / "android-app" / "app" / "src" / "main" / "java" / "com" / "kupur" / "app" / "ArchiveRecoveryEngine.kt").read_text(encoding="utf-8")
+        kt_feed = (ROOT / "android-app" / "app" / "src" / "main" / "java" / "com" / "kupur" / "app" / "FeedEngine.kt").read_text(encoding="utf-8")
+        worker_js = (ROOT / "cloudflare-worker" / "rss-proxy.js").read_text(encoding="utf-8")
+        app_js = (ROOT / "public" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("fun recoverArticleJson(", kt_archive)
+        self.assertIn("isOfficialTopItem", kt_feed)
+        self.assertIn("sanitizeCachedTopItems", kt_feed)
+        self.assertIn('path === "/article"', worker_js)
+        self.assertIn("recoverArticleWorker", worker_js)
+        self.assertIn("isOfficialTopItemClient", app_js)
+        self.assertIn("renderReaderRecoveryBar", app_js)
+        self.assertIn("autoRecoverInReader", app_js)
 
 
 if __name__ == "__main__":

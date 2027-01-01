@@ -13,7 +13,7 @@
  * - Secret (Android FCM için): FCM_SERVICE_ACCOUNT_JSON
  */
 
-const WORKER_VERSION = "1.9.2";
+const WORKER_VERSION = "2.0.0";
 const SOURCES_MANIFEST_URL =
   "https://raw.githubusercontent.com/Efe-Ulas/kupur/main/sources.json";
 const MAX_FEEDS_PER_CRON_BATCH = 28;
@@ -48,23 +48,24 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const ALLOWED_FEED_HOSTS = new Set([
-  "anayurtgazetesi.com", "artigercek.com", "ayrintidergi.com.tr", "bianet.org",
-  "birartibir.org", "disk.org.tr", "feeds.bbci.co.uk", "feeds.feedburner.com",
+  "anayurtgazetesi.com", "artigercek.com", "ayrintidergi.com.tr", "bbc.co.uk",
+  "bbc.com", "bianet.org", "birartibir.org", "disk.org.tr", "dw.com",
+  "euronews.com", "feeds.bbci.co.uk", "feeds.feedburner.com",
   "gazeteoksijen.com", "haber.sol.org.tr", "halktv.com.tr", "ilketv.com.tr",
   "jacobin.com", "kaosgl.org", "kesk.org.tr", "kisadalga.net", "marksist.org",
   "medyascope.tv", "monthlyreview.org", "news.google.com", "novaramedia.com",
-  "ozgurlukcugenclik.org", "pirha.org", "rss.dw.com", "rss.nytimes.com",
-  "sendika.org", "t24.com.tr", "toplumsalozgurluk.org", "tr.euronews.com",
-  "tribunemag.co.uk", "uidder.org", "umutsen.org", "2eylul.com.tr",
-  "5harfliler.com", "5ocakgazetesi.com", "aa.com.tr", "aljazeera.com",
-  "antakyagazetesi.com", "antalyakorfez.com", "asigazetesi.com",
-  "bagimsizkocaeli.com.tr", "birgun.net", "canakkalekalem.com",
-  "cumhuriyet.com.tr", "democracynow.org", "deniziscileri.com",
-  "dersimgazetesi.net", "diken.com.tr", "dokuzeylul.com", "economist.com",
-  "egedesonsoz.com", "elyazmalari.com", "evrensel.net", "france24.com",
-  "ft.com", "iklimhaber.org", "imecegazetesi.com", "izgazete.net",
-  "kadinisci.org", "kentyasam.com", "kocaelikoz.com", "krttv.com.tr",
-  "kucuksaat.com", "kuzeyekspres.com.tr", "mersintimes.com",
+  "nytimes.com", "ozgurlukcugenclik.org", "pirha.org", "rss.dw.com",
+  "rss.nytimes.com", "sendika.org", "t.me", "t24.com.tr",
+  "toplumsalozgurluk.org", "tr.euronews.com", "tribunemag.co.uk",
+  "uidder.org", "umutsen.org", "2eylul.com.tr", "5harfliler.com",
+  "5ocakgazetesi.com", "aa.com.tr", "aljazeera.com", "antakyagazetesi.com",
+  "antalyakorfez.com", "asigazetesi.com", "bagimsizkocaeli.com.tr",
+  "birgun.net", "canakkalekalem.com", "cumhuriyet.com.tr", "democracynow.org",
+  "deniziscileri.com", "dersimgazetesi.net", "diken.com.tr", "dokuzeylul.com",
+  "economist.com", "egedesonsoz.com", "elyazmalari.com", "evrensel.net",
+  "france24.com", "ft.com", "iklimhaber.org", "imecegazetesi.com",
+  "izgazete.net", "kadinisci.org", "kentyasam.com", "kocaelikoz.com",
+  "krttv.com.tr", "kucuksaat.com", "kuzeyekspres.com.tr", "mersintimes.com",
   "mordayanisma.org", "muglagazetesi.com.tr", "ntv.com.tr",
   "polenekoloji.org", "resmigazete.gov.tr", "seskocaeli.com", "sozcu.com.tr",
   "tele1.com.tr", "telgraf.net", "theguardian.com", "tigrishaber.com",
@@ -132,7 +133,12 @@ function isAllowedFeedUrl(raw) {
       return false;
     }
     const bare = normalizeHost(h);
-    return ALLOWED_FEED_HOSTS.has(h) || ALLOWED_FEED_HOSTS.has(bare);
+    if (ALLOWED_FEED_HOSTS.has(h) || ALLOWED_FEED_HOSTS.has(bare)) return true;
+    // Allow direct subdomains of allowlisted publisher domains (e.g. www.bbc.com, edition.cnn -> no, only allowlisted)
+    for (const host of ALLOWED_FEED_HOSTS) {
+      if (bare.endsWith("." + host)) return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -811,7 +817,12 @@ async function runScheduledPushScan(env) {
   }
   const catalog = await srcResp.json();
   const allSources = (catalog.sources || []).filter(
-    (s) => s && s.enabled !== false && s.url && !String(s.url).includes("resmigazete.gov.tr")
+    (s) =>
+      s &&
+      s.enabled !== false &&
+      s.url &&
+      !String(s.url).includes("resmigazete.gov.tr") &&
+      !(s.tab === "top" && (String(s.url).includes("news.google.com") || String(s.url).includes("bing.com")))
   );
   if (!allSources.length) return;
 
@@ -987,6 +998,230 @@ async function runScheduledPushScan(env) {
   console.log(JSON.stringify({ event: "cron_complete", ...summary }));
 }
 
+/* ==================== SMART ARCHIVE & ARTICLE RECOVERY ENGINE (WEB/PWA) ==================== */
+const PAYWALL_OR_BLOCK_RE =
+  /(subscribe to continue reading|already a subscriber|create a free account to continue|sign in to read|continue reading with a subscription|subscribe to unlock|unlock this article|abone olarak okuyun|okumak için abone ol|üye girişi yapın|verify you are human|just a moment\.\.\.|cf-browser-verification|captcha|access denied|attention required!\s*\|\s*cloudflare|enable javascript and cookies)/i;
+
+const BOILERPLATE_PARA_RE =
+  /^(tüm hakları saklıdır|all rights reserved|çerez politikası|cookie policy|abone ol|subscribe|bizi takip edin|follow us|ilgili haberler|related articles|share this article|reklam|advertisement)/i;
+
+function extractArticleFromHtml(html) {
+  if (!html) return { title: "", image: "", paragraphs: [] };
+  const titleMatch =
+    html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
+    html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? decodeBasicEntities(titleMatch[1]).slice(0, 240) : "";
+
+  const imgMatch =
+    html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+  const image = imgMatch && /^https?:\/\//i.test(imgMatch[1]) ? decodeBasicEntities(imgMatch[1]) : "";
+
+  let cleaned = html.replace(/<!--[\s\S]*?-->/g, " ");
+  cleaned = cleaned.replace(
+    /<(script|style|noscript|nav|footer|header|aside|form|svg|iframe|button|template)[^>]*>[\s\S]*?<\/\1>/gi,
+    " "
+  );
+
+  // Prefer <article> or <main> container if large enough
+  let scope = cleaned;
+  const artM = cleaned.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
+  if (artM && artM[1].length > 600) {
+    scope = artM[1];
+  } else {
+    const mainM = cleaned.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
+    if (mainM && mainM[1].length > 600) scope = mainM[1];
+  }
+
+  const paragraphs = [];
+  const seen = new Set();
+  const pRx = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+  let m;
+  while ((m = pRx.exec(scope)) !== null && paragraphs.length < 40) {
+    const txt = decodeBasicEntities(m[1]);
+    if (txt.length < 42) continue;
+    if (BOILERPLATE_PARA_RE.test(txt)) continue;
+    const key = txt.slice(0, 70).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    paragraphs.push(txt);
+  }
+  return { title, image, paragraphs };
+}
+
+function isBlockedOrPaywalled(html, paragraphs) {
+  const joined = (paragraphs || []).join(" ");
+  if (joined.length >= 900 && (paragraphs || []).length >= 5) return false;
+  if (PAYWALL_OR_BLOCK_RE.test((html || "").slice(0, 12000))) return true;
+  if (PAYWALL_OR_BLOCK_RE.test(joined)) return true;
+  return false;
+}
+
+function matchesExpectedArticle(expectedTitle, candidateTitle, paragraphs) {
+  const exp = String(expectedTitle || "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ");
+  const expTokens = exp.split(/\s+/).filter((w) => w.length >= 4);
+  if (expTokens.length < 2) return true;
+  const candText = `${candidateTitle || ""} ${(paragraphs || []).slice(0, 3).join(" ")}`
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ");
+  let hits = 0;
+  for (const tok of expTokens) {
+    if (candText.includes(tok)) hits++;
+  }
+  return hits / expTokens.length >= 0.25 || hits >= 2;
+}
+
+function formatWaybackTimestamp(ts) {
+  if (!ts || ts.length < 14) return "";
+  return `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}T${ts.slice(8, 10)}:${ts.slice(10, 12)}:${ts.slice(12, 14)}Z`;
+}
+
+async function fetchWithTimeout(url, opts = {}, timeoutMs = 7000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function recoverArticleWorker(targetUrl, expectedTitle = "") {
+  const browserHeaders = {
+    "User-Agent": `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 KupurReader/${WORKER_VERSION}`,
+    "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+  };
+
+  let partialCandidate = null;
+
+  // Stage 1: Original Source
+  try {
+    const resp = await fetchWithTimeout(
+      targetUrl,
+      { redirect: "follow", headers: browserHeaders, cf: { cacheTtl: 1800, cacheEverything: true } },
+      7000
+    );
+    if (resp.ok) {
+      const html = (await resp.text()).slice(0, 220000);
+      const parsed = extractArticleFromHtml(html);
+      const totalChars = parsed.paragraphs.reduce((acc, p) => acc + p.length, 0);
+      const blocked = isBlockedOrPaywalled(html, parsed.paragraphs);
+      if (!blocked && (totalChars >= 280 || parsed.paragraphs.length >= 3)) {
+        return {
+          ok: true,
+          status: "full",
+          sourceType: "original",
+          sourceLabel: "Orijinal Kaynak",
+          originalUrl: targetUrl,
+          archiveUrl: "",
+          archivedAt: "",
+          title: parsed.title || expectedTitle,
+          image: parsed.image,
+          paragraphs: parsed.paragraphs,
+        };
+      }
+      if (totalChars >= 120) {
+        partialCandidate = {
+          title: parsed.title || expectedTitle,
+          image: parsed.image,
+          paragraphs: parsed.paragraphs,
+        };
+      }
+    }
+  } catch {
+    // fall through to Stage 2
+  }
+
+  // Stage 2: Wayback Machine (Internet Archive CDX API -> newest valid 200 HTML snapshot)
+  try {
+    const cdxUrl =
+      `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(targetUrl)}` +
+      `&output=json&filter=statuscode:200&filter=mimetype:text/html&collapse=timestamp:8&limit=5`;
+    const cdxResp = await fetchWithTimeout(
+      cdxUrl,
+      { headers: { "User-Agent": `KupurArchiveBot/${WORKER_VERSION}` }, cf: { cacheTtl: 3600, cacheEverything: true } },
+      6500
+    );
+    if (cdxResp.ok) {
+      const rows = await cdxResp.json();
+      if (Array.isArray(rows) && rows.length > 1) {
+        const snapshots = rows
+          .slice(1)
+          .filter((r) => Array.isArray(r) && r.length >= 3)
+          .sort((a, b) => String(b[1]).localeCompare(String(a[1])));
+
+        for (const snap of snapshots.slice(0, 2)) {
+          const ts = String(snap[1] || "");
+          const orig = String(snap[2] || targetUrl);
+          const rawUrl = `https://web.archive.org/web/${ts}id_/${orig}`;
+          const viewUrl = `https://web.archive.org/web/${ts}/${orig}`;
+          try {
+            const wResp = await fetchWithTimeout(
+              rawUrl,
+              { redirect: "follow", headers: browserHeaders, cf: { cacheTtl: 21600, cacheEverything: true } },
+              7500
+            );
+            if (!wResp.ok) continue;
+            const wHtml = (await wResp.text()).slice(0, 220000);
+            const parsed = extractArticleFromHtml(wHtml);
+            const totalChars = parsed.paragraphs.reduce((acc, p) => acc + p.length, 0);
+            if (isBlockedOrPaywalled(wHtml, parsed.paragraphs)) continue;
+            if (!matchesExpectedArticle(expectedTitle, parsed.title, parsed.paragraphs)) continue;
+            if (totalChars >= 260 || parsed.paragraphs.length >= 3) {
+              return {
+                ok: true,
+                status: "full",
+                sourceType: "wayback",
+                sourceLabel: "Wayback Archive",
+                originalUrl: targetUrl,
+                archiveUrl: viewUrl,
+                archivedAt: formatWaybackTimestamp(ts),
+                title: parsed.title || expectedTitle,
+                image: parsed.image,
+                paragraphs: parsed.paragraphs,
+              };
+            }
+          } catch {
+            // try next snapshot
+          }
+        }
+      }
+    }
+  } catch {
+    // fall through
+  }
+
+  // Stage 5: Honest Partial / Unavailable Fallback (never bypass paywalls/CAPTCHAs)
+  if (partialCandidate) {
+    return {
+      ok: true,
+      status: "partial",
+      sourceType: "partial",
+      sourceLabel: "Kısmi İçerik",
+      originalUrl: targetUrl,
+      archiveUrl: "",
+      archivedAt: "",
+      title: partialCandidate.title,
+      image: partialCandidate.image,
+      paragraphs: partialCandidate.paragraphs,
+    };
+  }
+
+  return {
+    ok: false,
+    status: "unavailable",
+    sourceType: "unavailable",
+    sourceLabel: "Erişim Sağlanamadı",
+    originalUrl: targetUrl,
+    archiveUrl: "",
+    archivedAt: "",
+    title: expectedTitle,
+    image: "",
+    paragraphs: [],
+  };
+}
+
 /* ==================== HTTP FETCH HANDLER ==================== */
 export default {
   async scheduled(event, env, ctx) {
@@ -1130,6 +1365,19 @@ export default {
 
       const result = await deliverPushToSubscriber(sub, testPayload, env);
       return jsonResponse(request, { ok: result.ok, kind: sub.kind, status: result.status, error: result.error }, result.ok ? 200 : 502);
+    }
+
+    if (request.method === "GET" && path === "/article") {
+      const target = reqUrl.searchParams.get("url") || "";
+      const expectedTitle = (reqUrl.searchParams.get("title") || "").slice(0, 260);
+      if (!isAllowedFeedUrl(target)) {
+        return jsonResponse(request, { ok: false, error: "Forbidden or invalid article ?url=" }, 400);
+      }
+      const recovered = await recoverArticleWorker(target, expectedTitle);
+      const maxAge = recovered.status === "full" ? 3600 : recovered.status === "partial" ? 900 : 300;
+      return jsonResponse(request, recovered, 200, {
+        "Cache-Control": `public, max-age=${maxAge}`,
+      });
     }
 
     if (request.method !== "GET") {

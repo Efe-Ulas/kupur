@@ -638,15 +638,145 @@ def _parse_resmi_gazete_html(html_text: str, source: dict[str, Any]) -> list[dic
     return items
 
 
-def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    urls_to_try = [source["url"]] + list(source.get("fallbackUrls") or [])
+def _extract_host(url: str) -> str:
+    try:
+        h = (urllib.parse.urlparse(url or "").hostname or "").lower()
+        return h[4:] if h.startswith("www.") else h
+    except Exception:
+        return ""
+
+
+def is_official_top_item(item: dict[str, Any], source: dict[str, Any]) -> bool:
+    """Strictly verify that a TÖP & Alanlar item comes ONLY from that area's own verified official channel."""
+    if source.get("tab") != "top":
+        return True
+    if not source.get("source_verified", True):
+        return False
+    link = str(item.get("link") or "").strip()
+    if not link.startswith(("http://", "https://")):
+        return False
+    host = _extract_host(link)
+    if not host or "news.google.com" in host or "bing.com" in host:
+        return False
+
+    official_sources = source.get("official_sources") or {}
+    allowed_hosts: set[str] = set()
+    for d in source.get("officialDomains") or []:
+        clean = str(d or "").lower().lstrip("www.")
+        if clean:
+            allowed_hosts.add(clean)
+    if source.get("website"):
+        wh = _extract_host(str(source["website"]))
+        if wh:
+            allowed_hosts.add(wh)
+    if official_sources.get("rss"):
+        rh = _extract_host(str(official_sources["rss"]))
+        if rh:
+            allowed_hosts.add(rh)
+    if official_sources.get("youtube") or source.get("youtubeHandle") or source.get("youtubeChannelId"):
+        allowed_hosts.update({"youtube.com", "youtu.be", "m.youtube.com"})
+    if official_sources.get("telegram"):
+        allowed_hosts.add("t.me")
+    if official_sources.get("instagram"):
+        allowed_hosts.add("instagram.com")
+    if official_sources.get("x"):
+        allowed_hosts.update({"x.com", "twitter.com"})
+    if official_sources.get("facebook"):
+        allowed_hosts.add("facebook.com")
+
+    if not allowed_hosts:
+        return False
+    return any(host == ah or host.endswith("." + ah) for ah in allowed_hosts)
+
+
+def _fetch_public_telegram_channel(telegram_url_or_handle: str, source: dict[str, Any]) -> list[dict[str, Any]]:
+    """Fetch posts from a verified PUBLIC Telegram channel preview (https://t.me/s/<channel>)."""
+    raw_handle = str(telegram_url_or_handle or "").strip()
+    if not raw_handle:
+        return []
+    m = re.search(r"(?:t\.me/(?:s/)?|@)?([A-Za-z0-9_]{4,})", raw_handle)
+    if not m:
+        return []
+    handle = m.group(1)
+    preview_url = f"https://t.me/s/{handle}"
     items: list[dict[str, Any]] = []
-    used_url = source["url"]
+    try:
+        raw, ctype, _ = fetch_url(preview_url, timeout=10)
+        html_text = decode_bytes(raw, ctype)
+        blocks = re.split(r'<div[^>]+class="tgme_widget_message_wrap\b', html_text)[1:]
+        for blk in blocks[-MAX_ITEMS_PER_SOURCE:]:
+            lm = re.search(r'data-post="([^"]+)"', blk)
+            if not lm:
+                continue
+            post_ref = lm.group(1).strip()
+            link = f"https://t.me/{post_ref}"
+            tm = re.search(r'<div[^>]+class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)</div>', blk)
+            text = strip_html(tm.group(1)) if tm else ""
+            if len(text) < 12:
+                continue
+            first_line = text.split("\n", 1)[0].strip()
+            title = (first_line[:115].rsplit(" ", 1)[0] + "…") if len(first_line) > 118 else first_line
+            summary = (text[:280].rsplit(" ", 1)[0] + "…") if len(text) > 280 else text
+            dm = re.search(r'<time[^>]+datetime="([^"]+)"', blk)
+            published_at, ts = parse_date_to_iso(dm.group(1) if dm else "")
+            im = re.search(r"background-image:url\('([^']+)'\)", blk)
+            image = im.group(1) if (im and im.group(1).startswith("http")) else ""
+            item_id = hashlib.sha1(f"{source['id']}:{link}".encode("utf-8")).hexdigest()[:14]
+            items.append(
+                {
+                    "id": item_id,
+                    "title": title,
+                    "link": link,
+                    "summary": summary,
+                    "content": text[:4000] if len(text) > len(summary) + 40 else "",
+                    "image": image,
+                    "publishedAt": published_at,
+                    "timestamp": ts,
+                    "author": f"@{handle}",
+                    "categories": ["Telegram"],
+                    "sourceId": source["id"],
+                    "sourceName": source.get("shortName") or source["name"],
+                    "sourceFullName": source["name"],
+                    "sourceTag": source.get("tag", ""),
+                    "platform": "telegram",
+                    "platformLabel": "Telegram",
+                    "tab": source["tab"],
+                    "lang": source.get("lang", "tr"),
+                }
+            )
+    except Exception:
+        return []
+    return items
+
+
+def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    is_top = source.get("tab") == "top"
+    official = source.get("official_sources") or {}
+
+    if is_top and not source.get("source_verified", True):
+        return [], {
+            "id": source["id"],
+            "name": source["name"],
+            "tab": source["tab"],
+            "ok": True,
+            "count": 0,
+            "usedUrl": "",
+            "error": "Doğrulanmış resmî kaynak bekleniyor",
+        }
+
+    # For TÖP & Alanlar: strictly disallow third-party search engines (Google/Bing News)
+    raw_urls = [source.get("url") or official.get("rss") or ""] + list(source.get("fallbackUrls") or [])
+    urls_to_try = [
+        u for u in raw_urls
+        if u and (not is_top or ("news.google.com" not in u and "bing.com" not in u))
+    ]
+
+    items: list[dict[str, Any]] = []
+    used_url = urls_to_try[0] if urls_to_try else ""
     last_error = ""
 
+    # Priority 1: Official Website RSS
     for u in urls_to_try:
-        if not u:
-            continue
         try:
             raw, ctype, final_url = fetch_url(u)
             xml_text = decode_bytes(raw, ctype)
@@ -655,6 +785,10 @@ def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str
             else:
                 parsed = parse_feed_xml(xml_text, {**source, "url": u})
             if parsed:
+                if is_top:
+                    for it in parsed:
+                        it["platform"] = "web"
+                        it["platformLabel"] = "Resmî Web"
                 items = parsed
                 used_url = final_url
                 last_error = ""
@@ -664,12 +798,20 @@ def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str
         except Exception as exc:
             last_error = f"{type(exc).__name__}: {str(exc)[:110]}"
 
-    # Supplementary YouTube feed (either direct channel ID or @handle)
+    # Priority 2: Official YouTube Channel Atom RSS
     yt_rss = ""
     if source.get("youtubeChannelId"):
         yt_rss = f"https://www.youtube.com/feeds/videos.xml?channel_id={source['youtubeChannelId']}"
     elif source.get("youtubeHandle"):
         yt_rss = resolve_youtube_feed_url(source["youtubeHandle"])
+    elif is_top and official.get("youtube"):
+        yt_url = str(official["youtube"])
+        hm = re.search(r"/@([A-Za-z0-9_.-]+)", yt_url)
+        cm = re.search(r"/channel/(UC[A-Za-z0-9_-]{22})", yt_url)
+        if cm:
+            yt_rss = f"https://www.youtube.com/feeds/videos.xml?channel_id={cm.group(1)}"
+        elif hm:
+            yt_rss = resolve_youtube_feed_url(hm.group(1))
 
     if yt_rss and yt_rss != source.get("url"):
         try:
@@ -679,11 +821,28 @@ def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str
             for it in yt_items:
                 if not it["image"]:
                     it["image"] = _youtube_thumb_from_link(it["link"])
+                if is_top:
+                    it["platform"] = "youtube"
+                    it["platformLabel"] = "YouTube"
             items.extend(yt_items)
             if items and last_error:
                 last_error = ""
+            if not used_url and yt_items:
+                used_url = yt_rss
         except Exception:
             pass
+
+    # Priority 3: Official Public Telegram Channel
+    if is_top and official.get("telegram"):
+        tg_items = _fetch_public_telegram_channel(str(official["telegram"]), source)
+        if tg_items:
+            items.extend(tg_items)
+            if not used_url:
+                used_url = str(official["telegram"])
+
+    # Enforce strict official-only filter on TÖP & Alanlar (never leak 3rd-party news sites)
+    if is_top:
+        items = [it for it in items if is_official_top_item(it, source)]
 
     seen: set[str] = set()
     deduped: list[dict[str, Any]] = []
@@ -693,14 +852,15 @@ def fetch_source(source: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str
             deduped.append(it)
     deduped.sort(key=lambda x: x.get("timestamp", 0.0), reverse=True)
 
+    has_official_social_only = is_top and not urls_to_try and not yt_rss and not official.get("telegram")
     status = {
         "id": source["id"],
         "name": source["name"],
         "tab": source["tab"],
-        "ok": len(deduped) > 0,
+        "ok": len(deduped) > 0 or has_official_social_only,
         "count": len(deduped),
         "usedUrl": used_url,
-        "error": "" if deduped else (last_error or "Haber bulunamadı"),
+        "error": "" if (deduped or has_official_social_only) else (last_error or "Resmî kanalda yeni paylaşım yok"),
     }
     return deduped, status
 

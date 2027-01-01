@@ -164,6 +164,215 @@ def preload_in_background() -> None:
     threading.Thread(target=_worker, daemon=True).start()
 
 
+_TR_LETTER_NAMES: dict[str, str] = {
+    "A": "A", "B": "Be", "C": "Ce", "Ç": "Çe", "D": "De", "E": "E",
+    "F": "Fe", "G": "Ge", "Ğ": "Yumuşak Ge", "H": "He", "I": "I", "İ": "İ",
+    "J": "Je", "K": "Ka", "L": "Le", "M": "Me", "N": "Ne", "O": "O",
+    "Ö": "Ö", "P": "Pe", "R": "Re", "S": "Se", "Ş": "Şe", "T": "Te",
+    "U": "U", "Ü": "Ü", "V": "Ve", "W": "Ve", "X": "İks", "Y": "Ye", "Z": "Ze",
+}
+
+# News acronyms & initialisms: letter-by-letter vs Turkish word-like pronunciation
+_TR_ACRONYM_MAP: dict[str, str] = {
+    # Letter-by-letter political, institutional & media acronyms
+    "ABD": "A Be De",
+    "AB": "A Be",
+    "BM": "Be Me",
+    "TBMM": "Te Be Me Me",
+    "AYM": "A Ye Me",
+    "AİHM": "A İ He Me",
+    "CHP": "Ce He Pe",
+    "AKP": "A Ke Pe",
+    "MHP": "Me He Pe",
+    "HDP": "He De Pe",
+    "TTB": "Te Te Be",
+    "TMMOB": "Te Me Me O Be",
+    "SGK": "Se Ge Ka",
+    "KYK": "Ka Ye Ka",
+    "KHK": "Ka He Ka",
+    "İBB": "İ Be Be",
+    "ABB": "A Be Be",
+    "TSK": "Te Se Ka",
+    "SSCB": "Se Se Ce Be",
+    "AA": "Anadolu Ajansı",
+    "TRT": "Te Re Te",
+    "KRT": "Ka Re Te",
+    "NTV": "Ne Te Ve",
+    "TV": "Te Ve",
+    "BBC": "Bi Bi Si",
+    "CNN": "Si En En",
+    "DW": "Doyçe Vele",
+    "FT": "Faynenşıl Tayms",
+    "NYT": "Niv York Tayms",
+    "CIA": "Si Ay Ey",
+    "FBI": "Ef Bi Ay",
+    "IMF": "İ Me Fe",
+    "IDF": "İ De Fe",
+    "WHO": "Dünya Sağlık Örgütü",
+    "UN": "Birleşmiş Milletler",
+    "EU": "Avrupa Birliği",
+    "UK": "Birleşik Krallık",
+    "USA": "A Be De",
+    "US": "A Be De",
+    "SDG": "Se De Ge",
+    "PKK": "Pe Ka Ka",
+    "YPG": "Ye Pe Ge",
+    "STK": "Se Te Ka",
+    "LGBTİ": "Le Ge Be Te İ",
+    "LGBT": "Le Ge Be Te",
+    "KDV": "Ka De Ve",
+    "ÖTV": "Ö Te Ve",
+    "MTV": "Me Te Ve",
+    "BDDK": "Be De De Ka",
+    "SPK": "Se Pe Ka",
+    "EPDK": "E Pe De Ka",
+    "TMSF": "Te Me Se Fe",
+    "TCMB": "Merkez Bankası",
+    "YKS": "Ye Ka Se",
+    "KPSS": "Ka Pe Se Se",
+    "LGS": "Le Ge Se",
+    "MHRS": "Me He Re Se",
+    "TFF": "Te Fe Fe",
+    "ÖSYM": "Ö Se Ye Me",
+    "YSK": "Ye Se Ka",
+    "HSK": "He Se Ka",
+    "MGK": "Me Ge Ka",
+    "BTK": "Be Te Ka",
+    "TCDD": "Te Ce De De",
+    "İETT": "İ E Te Te",
+    "AI": "Ey Ay",
+    "CEO": "Si İ O",
+    "TL": "Türk lirası",
+    "USD": "dolar",
+    "EUR": "avro",
+    "GBP": "sterlin",
+    # Pronounced as Turkish words (converting ALL-CAPS -> Title prevents letter mangling)
+    "TÖP": "Töp",
+    "TİP": "Tip",
+    "DEM": "Dem",
+    "NATO": "Nato",
+    "DİSK": "Disk",
+    "KESK": "Kesk",
+    "RTÜK": "Rütük",
+    "TÜİK": "Tüik",
+    "AFAD": "Afad",
+    "MİT": "Mit",
+    "MEB": "Meb",
+    "YÖK": "Yök",
+    "OHAL": "Ohal",
+    "İHA": "İha",
+    "SİHA": "Siha",
+    "ÇEDES": "Çedes",
+    "MESEM": "Mesem",
+    "İSİG": "İsig",
+    "HES": "Hes",
+    "BRICS": "Briks",
+    "OPEC": "Opek",
+    "UNESCO": "Unesko",
+    "UNICEF": "Unisef",
+    "UEFA": "Uefa",
+    "FIFA": "Fifa",
+    "UNRWA": "Unrva",
+    "HAMAS": "Hamas",
+    "IŞİD": "Işid",
+    "DEAŞ": "Deaş",
+    "BIST": "Bist",
+}
+
+_TR_FOREIGN_PHONETIC: list[tuple[str, str]] = [
+    (r"\bU\.S\.A\.?", "A Be De"),
+    (r"\bU\.S\.", "A Be De"),
+    (r"\bCOVID-?19\b", "Kovid on dokuz"),
+    (r"\bG20\b", "Ge yirmi"),
+    (r"\bG7\b", "Ge yedi"),
+    (r"\bFinancial Times\b", "Faynenşıl Tayms"),
+    (r"\bNew York Times\b", "Niv York Tayms"),
+    (r"\bNew York\b", "Niv York"),
+    (r"\bWhite House\b", "Vayt Haus"),
+    (r"\bWall Street\b", "Vol Strit"),
+    (r"\bXi Jinping\b", "Şi Cinping"),
+    (r"\bEisenkot\b", "Ayzenkot"),
+    (r"\bWashington\b", "Vaşington"),
+    (r"\bTrump\b", "Tramp"),
+    (r"\bBiden\b", "Baydın"),
+    (r"\bReuters\b", "Roytırs"),
+    (r"\bGuardian\b", "Gardiyan"),
+    (r"\bMacron\b", "Makron"),
+    (r"\bZelenskiy?\b", "Zelenski"),
+    (r"\bWhatsApp\b", "Vatsap"),
+    (r"\bYouTube\b", "Yutub"),
+    (r"\bGoogle\b", "Gugıl"),
+    (r"\bMicrosoft\b", "Maykrosoft"),
+    (r"\bOpenAI\b", "Opın Ey Ay"),
+    (r"\bChatGPT\b", "Çet Ci Pi Ti"),
+    (r"\bBitcoin\b", "Bitkoyn"),
+    (r"\bLGBTİ\+", "Le Ge Be Te İ artı"),
+    (r"\bLGBT\+", "Le Ge Be Te artı"),
+]
+
+_TR_ABBREV_DOT: list[tuple[str, str]] = [
+    (r"\bProf\.\s*Dr\.", "Profesör Doktor"),
+    (r"\bDoç\.\s*Dr\.", "Doçent Doktor"),
+    (r"\bProf\.", "Profesör"),
+    (r"\bDoç\.", "Doçent"),
+    (r"\bDr\.", "Doktor"),
+    (r"\bAv\.", "Avukat"),
+    (r"\bYrd\.", "Yardımcı"),
+    (r"\bvb\.", "ve benzeri"),
+    (r"\bvs\.", "vesaire"),
+    (r"\byy\.", "yüzyıl"),
+    (r"\bbkz\.", "bakınız"),
+    (r"\bdk\.", "dakika"),
+    (r"\bsa\.", "saat"),
+]
+
+_ACRONYM_KEYS_RE = re.compile(
+    r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])("
+    + "|".join(re.escape(k) for k in sorted(_TR_ACRONYM_MAP.keys(), key=len, reverse=True))
+    + r")(?=(?:'[a-zçğıöşü]+)?(?![A-Za-zÇĞİÖŞÜçğıöşü]))"
+)
+_CONSONANT_ACRONYM_RE = re.compile(
+    r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])([BCÇDFGĞHJKLMNPRSŞTVYZ]{2,5})(?=(?:'[a-zçğıöşü]+)?(?![A-Za-zÇĞİÖŞÜçğıöşü]))"
+)
+
+
+def _expand_turkish_pronunciation(s: str) -> str:
+    # Currencies & units
+    s = re.sub(r"%\s*(\d+(?:[.,]\d+)?)", r"yüzde \1", s)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*%", r"yüzde \1", s)
+    s = re.sub(r"\$\s*(\d+(?:[.,]\d+)?)", r"\1 dolar", s)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*\$", r"\1 dolar", s)
+    s = re.sub(r"€\s*(\d+(?:[.,]\d+)?)", r"\1 avro", s)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*€", r"\1 avro", s)
+    s = re.sub(r"£\s*(\d+(?:[.,]\d+)?)", r"\1 sterlin", s)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*₺", r"\1 Türk lirası", s)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*km\b", r"\1 kilometre", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*m²", r"\1 metrekare", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s*°\s*C\b", r"\1 derece", s, flags=re.IGNORECASE)
+
+    # Dot abbreviations (Prof., Dr., vb., vs.)
+    for pat, rep in _TR_ABBREV_DOT:
+        s = re.sub(pat, rep, s, flags=re.IGNORECASE)
+
+    # Foreign news names & special tokens
+    for pat, rep in _TR_FOREIGN_PHONETIC:
+        s = re.sub(pat, rep, s, flags=re.IGNORECASE)
+
+    # Known Turkish & international acronyms (preserves Turkish apostrophe suffixes: ABD'nin -> A Be De'nin)
+    s = _ACRONYM_KEYS_RE.sub(lambda m: _TR_ACRONYM_MAP[m.group(1)], s)
+
+    # Generic fallback for any unknown 2-5 char ALL-CAPS consonant-only acronym (e.g. KGM, BKM, TDK)
+    s = _CONSONANT_ACRONYM_RE.sub(
+        lambda m: " ".join(_TR_LETTER_NAMES.get(ch, ch) for ch in m.group(1)),
+        s,
+    )
+
+    # Replace remaining non-Turkish letters so Turkish G2P doesn't stumble
+    s = s.replace("W", "V").replace("w", "v").replace("Q", "K").replace("q", "k")
+    s = re.sub(r"[Xx]", "ks", s)
+    return s
+
+
 def normalize_for_tts(text: str, lang: str = "tr") -> str:
     if not text:
         return ""
@@ -180,9 +389,7 @@ def normalize_for_tts(text: str, lang: str = "tr") -> str:
     s = s.replace("“", '"').replace("”", '"').replace("’", "'").replace("‘", "'")
     s = s.replace("–", " - ").replace("—", ", ").replace("…", ".")
     if lang == "tr":
-        s = re.sub(r"%\s*(\d+(?:[.,]\d+)?)", r"yüzde \1", s)
-        s = re.sub(r"(\d+(?:[.,]\d+)?)\s*%", r"yüzde \1", s)
-        s = re.sub(r"\bTL\b", "Türk lirası", s)
+        s = _expand_turkish_pronunciation(s)
     s = re.sub(r"\s*[|•·↗]\s*", ", ", s)
     s = re.sub(r"\(\s*\)|\[\s*\]", "", s)
     s = re.sub(r"[ \t]+", " ", s)

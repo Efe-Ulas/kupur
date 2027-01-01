@@ -44,9 +44,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var rootLayout: FrameLayout
     private lateinit var webView: WebView
     private lateinit var feedEngine: FeedEngine
+    private lateinit var archiveEngine: ArchiveRecoveryEngine
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private val bgExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val ioExecutor = java.util.concurrent.Executors.newFixedThreadPool(4)
     private val ttsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val ttsSessionSeq = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile
@@ -70,6 +72,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         window.navigationBarColor = Color.parseColor("#111110")
 
         feedEngine = FeedEngine(applicationContext)
+        archiveEngine = ArchiveRecoveryEngine(applicationContext, feedEngine)
         tts = TextToSpeech(this, this)
         NotificationHelper.ensureChannels(applicationContext)
         KupurSyncWorker.schedulePeriodicSync(applicationContext)
@@ -295,6 +298,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         ttsSessionSeq.incrementAndGet()
         bgExecutor.shutdownNow()
+        ioExecutor.shutdownNow()
         ttsExecutor.shutdownNow()
         tts?.stop()
         tts?.shutdown()
@@ -309,7 +313,116 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         s = s.replace("–", " - ").replace("—", ", ").replace("…", ".")
         s = s.replace(Regex("%\\s*(\\d+(?:[.,]\\d+)?)"), "yüzde $1")
         s = s.replace(Regex("(\\d+(?:[.,]\\d+)?)\\s*%"), "yüzde $1")
-        s = s.replace(Regex("\\bTL\\b"), "Türk lirası")
+        s = s.replace(Regex("\\$\\s*(\\d+(?:[.,]\\d+)?)"), "$1 dolar")
+        s = s.replace(Regex("(\\d+(?:[.,]\\d+)?)\\s*\\$"), "$1 dolar")
+        s = s.replace(Regex("€\\s*(\\d+(?:[.,]\\d+)?)"), "$1 avro")
+        s = s.replace(Regex("(\\d+(?:[.,]\\d+)?)\\s*€"), "$1 avro")
+        s = s.replace(Regex("£\\s*(\\d+(?:[.,]\\d+)?)"), "$1 sterlin")
+        s = s.replace(Regex("(\\d+(?:[.,]\\d+)?)\\s*₺"), "$1 Türk lirası")
+        s = s.replace(Regex("(\\d+(?:[.,]\\d+)?)\\s*km\\b", RegexOption.IGNORE_CASE), "$1 kilometre")
+        s = s.replace(Regex("(\\d+(?:[.,]\\d+)?)\\s*m²", RegexOption.IGNORE_CASE), "$1 metrekare")
+        s = s.replace(Regex("(\\d+(?:[.,]\\d+)?)\\s*°\\s*C\\b", RegexOption.IGNORE_CASE), "$1 derece")
+
+        val dotAbbrevs = listOf(
+            Regex("\\bProf\\.\\s*Dr\\.", RegexOption.IGNORE_CASE) to "Profesör Doktor",
+            Regex("\\bDoç\\.\\s*Dr\\.", RegexOption.IGNORE_CASE) to "Doçent Doktor",
+            Regex("\\bProf\\.", RegexOption.IGNORE_CASE) to "Profesör",
+            Regex("\\bDoç\\.", RegexOption.IGNORE_CASE) to "Doçent",
+            Regex("\\bDr\\.", RegexOption.IGNORE_CASE) to "Doktor",
+            Regex("\\bAv\\.", RegexOption.IGNORE_CASE) to "Avukat",
+            Regex("\\bvb\\.", RegexOption.IGNORE_CASE) to "ve benzeri",
+            Regex("\\bvs\\.", RegexOption.IGNORE_CASE) to "vesaire",
+            Regex("\\byy\\.", RegexOption.IGNORE_CASE) to "yüzyıl",
+            Regex("\\bbkz\\.", RegexOption.IGNORE_CASE) to "bakınız",
+            Regex("\\bdk\\.", RegexOption.IGNORE_CASE) to "dakika",
+            Regex("\\bsa\\.", RegexOption.IGNORE_CASE) to "saat"
+        )
+        for ((rx, rep) in dotAbbrevs) s = s.replace(rx, rep)
+
+        val foreignPhonetic = listOf(
+            Regex("\\bU\\.S\\.A\\.?", RegexOption.IGNORE_CASE) to "A Be De",
+            Regex("\\bU\\.S\\.", RegexOption.IGNORE_CASE) to "A Be De",
+            Regex("\\bCOVID-?19\\b", RegexOption.IGNORE_CASE) to "Kovid on dokuz",
+            Regex("\\bG20\\b", RegexOption.IGNORE_CASE) to "Ge yirmi",
+            Regex("\\bG7\\b", RegexOption.IGNORE_CASE) to "Ge yedi",
+            Regex("\\bFinancial Times\\b", RegexOption.IGNORE_CASE) to "Faynenşıl Tayms",
+            Regex("\\bNew York Times\\b", RegexOption.IGNORE_CASE) to "Niv York Tayms",
+            Regex("\\bNew York\\b", RegexOption.IGNORE_CASE) to "Niv York",
+            Regex("\\bWhite House\\b", RegexOption.IGNORE_CASE) to "Vayt Haus",
+            Regex("\\bWall Street\\b", RegexOption.IGNORE_CASE) to "Vol Strit",
+            Regex("\\bXi Jinping\\b", RegexOption.IGNORE_CASE) to "Şi Cinping",
+            Regex("\\bEisenkot\\b", RegexOption.IGNORE_CASE) to "Ayzenkot",
+            Regex("\\bWashington\\b", RegexOption.IGNORE_CASE) to "Vaşington",
+            Regex("\\bTrump\\b", RegexOption.IGNORE_CASE) to "Tramp",
+            Regex("\\bBiden\\b", RegexOption.IGNORE_CASE) to "Baydın",
+            Regex("\\bReuters\\b", RegexOption.IGNORE_CASE) to "Roytırs",
+            Regex("\\bGuardian\\b", RegexOption.IGNORE_CASE) to "Gardiyan",
+            Regex("\\bMacron\\b", RegexOption.IGNORE_CASE) to "Makron",
+            Regex("\\bZelenskiy?\\b", RegexOption.IGNORE_CASE) to "Zelenski",
+            Regex("\\bWhatsApp\\b", RegexOption.IGNORE_CASE) to "Vatsap",
+            Regex("\\bYouTube\\b", RegexOption.IGNORE_CASE) to "Yutub",
+            Regex("\\bGoogle\\b", RegexOption.IGNORE_CASE) to "Gugıl",
+            Regex("\\bMicrosoft\\b", RegexOption.IGNORE_CASE) to "Maykrosoft",
+            Regex("\\bOpenAI\\b", RegexOption.IGNORE_CASE) to "Opın Ey Ay",
+            Regex("\\bChatGPT\\b", RegexOption.IGNORE_CASE) to "Çet Ci Pi Ti",
+            Regex("\\bBitcoin\\b", RegexOption.IGNORE_CASE) to "Bitkoyn",
+            Regex("\\bLGBTİ\\+", RegexOption.IGNORE_CASE) to "Le Ge Be Te İ artı",
+            Regex("\\bLGBT\\+", RegexOption.IGNORE_CASE) to "Le Ge Be Te artı"
+        )
+        for ((rx, rep) in foreignPhonetic) s = s.replace(rx, rep)
+
+        val acronymMap = linkedMapOf(
+            "TMMOB" to "Te Me Me O Be", "TBMM" to "Te Be Me Me", "AİHM" to "A İ He Me",
+            "SSCB" to "Se Se Ce Be", "LGBTİ" to "Le Ge Be Te İ", "BDDK" to "Be De De Ka",
+            "EPDK" to "E Pe De Ka", "TMSF" to "Te Me Se Fe", "TCMB" to "Merkez Bankası",
+            "KPSS" to "Ka Pe Se Se", "MHRS" to "Me He Re Se", "ÖSYM" to "Ö Se Ye Me",
+            "TCDD" to "Te Ce De De", "İETT" to "İ E Te Te", "UNESCO" to "Unesko",
+            "UNICEF" to "Unisef", "UNRWA" to "Unrva", "BRICS" to "Briks", "ÇEDES" to "Çedes",
+            "MESEM" to "Mesem", "HAMAS" to "Hamas", "LGBT" to "Le Ge Be Te",
+            "NATO" to "Nato", "DİSK" to "Disk", "KESK" to "Kesk", "RTÜK" to "Rütük",
+            "TÜİK" to "Tüik", "AFAD" to "Afad", "OHAL" to "Ohal", "SİHA" to "Siha",
+            "İSİG" to "İsig", "OPEC" to "Opek", "UEFA" to "Uefa", "FIFA" to "Fifa",
+            "IŞİD" to "Işid", "DEAŞ" to "Deaş", "BIST" to "Bist",
+            "ABD" to "A Be De", "AYM" to "A Ye Me", "CHP" to "Ce He Pe",
+            "AKP" to "A Ke Pe", "MHP" to "Me He Pe", "HDP" to "He De Pe",
+            "TTB" to "Te Te Be", "SGK" to "Se Ge Ka", "KYK" to "Ka Ye Ka",
+            "KHK" to "Ka He Ka", "İBB" to "İ Be Be", "ABB" to "A Be Be",
+            "TSK" to "Te Se Ka", "TRT" to "Te Re Te", "KRT" to "Ka Re Te",
+            "NTV" to "Ne Te Ve", "BBC" to "Bi Bi Si", "CNN" to "Si En En",
+            "NYT" to "Niv York Tayms", "CIA" to "Si Ay Ey", "FBI" to "Ef Bi Ay",
+            "IMF" to "İ Me Fe", "IDF" to "İ De Fe", "WHO" to "Dünya Sağlık Örgütü",
+            "USA" to "A Be De", "SDG" to "Se De Ge", "PKK" to "Pe Ka Ka",
+            "YPG" to "Ye Pe Ge", "STK" to "Se Te Ka", "KDV" to "Ka De Ve",
+            "ÖTV" to "Ö Te Ve", "MTV" to "Me Te Ve", "SPK" to "Se Pe Ka",
+            "YKS" to "Ye Ka Se", "LGS" to "Le Ge Se", "TFF" to "Te Fe Fe",
+            "YSK" to "Ye Se Ka", "HSK" to "He Se Ka", "MGK" to "Me Ge Ka",
+            "BTK" to "Be Te Ka", "CEO" to "Si İ O", "USD" to "dolar",
+            "EUR" to "avro", "GBP" to "sterlin", "TÖP" to "Töp", "TİP" to "Tip",
+            "DEM" to "Dem", "MİT" to "Mit", "MEB" to "Meb", "YÖK" to "Yök",
+            "İHA" to "İha", "HES" to "Hes",
+            "AB" to "A Be", "BM" to "Be Me", "AA" to "Anadolu Ajansı",
+            "TV" to "Te Ve", "DW" to "Doyçe Vele", "FT" to "Faynenşıl Tayms",
+            "UN" to "Birleşmiş Milletler", "EU" to "Avrupa Birliği",
+            "UK" to "Birleşik Krallık", "US" to "A Be De", "AI" to "Ey Ay",
+            "TL" to "Türk lirası"
+        )
+        val acronymPattern = acronymMap.keys.joinToString("|") { Regex.escape(it) }
+        val acronymRx = Regex("(?<![A-Za-zÇĞİÖŞÜçğıöşü])($acronymPattern)(?=(?:'[a-zçğıöşü]+)?(?![A-Za-zÇĞİÖŞÜçğıöşü]))")
+        s = acronymRx.replace(s) { m -> acronymMap[m.groupValues[1]] ?: m.value }
+
+        val letterNames = mapOf(
+            'B' to "Be", 'C' to "Ce", 'Ç' to "Çe", 'D' to "De", 'F' to "Fe",
+            'G' to "Ge", 'Ğ' to "Yumuşak Ge", 'H' to "He", 'J' to "Je", 'K' to "Ka",
+            'L' to "Le", 'M' to "Me", 'N' to "Ne", 'P' to "Pe", 'R' to "Re",
+            'S' to "Se", 'Ş' to "Şe", 'T' to "Te", 'V' to "Ve", 'Y' to "Ye", 'Z' to "Ze"
+        )
+        val consonantRx = Regex("(?<![A-Za-zÇĞİÖŞÜçğıöşü])([BCÇDFGĞHJKLMNPRSŞTVYZ]{2,5})(?=(?:'[a-zçğıöşü]+)?(?![A-Za-zÇĞİÖŞÜçğıöşü]))")
+        s = consonantRx.replace(s) { m ->
+            m.groupValues[1].map { ch -> letterNames[ch] ?: ch.toString() }.joinToString(" ")
+        }
+
+        s = s.replace('W', 'V').replace('w', 'v').replace('Q', 'K').replace('q', 'k')
+        s = s.replace(Regex("[Xx]"), "ks")
         s = s.replace(Regex("\\s*[|•·↗]\\s*"), ", ")
         s = s.replace(Regex("[ \\t]+"), " ")
         return s.trim()
@@ -418,9 +531,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         fun getAppVersion(): String {
             return try {
                 val pInfo = packageManager.getPackageInfo(packageName, 0)
-                pInfo.versionName ?: "1.9.2"
+                pInfo.versionName ?: "2.0.0"
             } catch (_: Exception) {
-                "1.9.2"
+                "2.0.0"
             }
         }
 
@@ -447,6 +560,56 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 runOnUiThread {
                     webView.evaluateJavascript(
                         "window.__kupurOnBackgroundFeeds && window.__kupurOnBackgroundFeeds(${if (ok) "true" else "false"}, ${if (isManual) "true" else "false"});",
+                        null
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun translateAsync(reqId: Int, textsJson: String) {
+            ioExecutor.execute {
+                val resultJson = try {
+                    val arr = JSONArray(textsJson)
+                    val list = List(arr.length()) { arr.optString(it) }
+                    val translated = feedEngine.translateTextsToTr(list)
+                    JSONArray(translated).toString()
+                } catch (_: Exception) {
+                    "null"
+                }
+                val qRes = JSONObject.quote(resultJson)
+                runOnUiThread {
+                    webView.evaluateJavascript(
+                        "window.__kupurOnAndroidAsync && window.__kupurOnAndroidAsync($reqId, $qRes);",
+                        null
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun extractArticleAsync(reqId: Int, payloadOrUrl: String) {
+            ioExecutor.execute {
+                val resultJson = try {
+                    if (payloadOrUrl.trim().startsWith("{")) {
+                        val req = JSONObject(payloadOrUrl)
+                        archiveEngine.recoverArticleJson(
+                            url = req.optString("url"),
+                            expectedTitle = req.optString("title"),
+                            rssContent = req.optString("rssContent"),
+                            rssSummary = req.optString("rssSummary"),
+                            force = req.optBoolean("force", false)
+                        )
+                    } else {
+                        archiveEngine.recoverArticleJson(url = payloadOrUrl)
+                    }
+                } catch (e: Exception) {
+                    JSONObject().put("ok", false).put("status", "unavailable").put("error", e.message ?: "Hata").toString()
+                }
+                val qRes = JSONObject.quote(resultJson)
+                runOnUiThread {
+                    webView.evaluateJavascript(
+                        "window.__kupurOnAndroidAsync && window.__kupurOnAndroidAsync($reqId, $qRes);",
                         null
                     )
                 }

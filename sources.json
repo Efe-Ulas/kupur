@@ -998,10 +998,18 @@
       "shortName": "TÖP",
       "tab": "top",
       "url": "https://toplumsalozgurluk.org/feed/",
-      "fallbackUrls": [
-        "https://news.google.com/rss/search?q=%22Toplumsal+%C3%96zg%C3%BCrl%C3%BCk+Partisi%22&hl=tr&gl=TR&ceid=TR:tr"
-      ],
+      "website": "https://toplumsalozgurluk.org",
       "siteUrl": "https://toplumsalozgurluk.org",
+      "officialDomains": ["toplumsalozgurluk.org"],
+      "official_sources": {
+        "rss": "https://toplumsalozgurluk.org/feed/",
+        "instagram": "https://www.instagram.com/toplumsalozgurluk/",
+        "x": "https://x.com/toplumsalozgurl",
+        "facebook": null,
+        "youtube": null,
+        "telegram": null
+      },
+      "source_verified": true,
       "lang": "tr",
       "tag": "Parti",
       "enabled": true
@@ -1012,7 +1020,18 @@
       "shortName": "El Yazmaları",
       "tab": "top",
       "url": "https://www.elyazmalari.com/feed/",
+      "website": "https://www.elyazmalari.com",
       "siteUrl": "https://www.elyazmalari.com",
+      "officialDomains": ["elyazmalari.com"],
+      "official_sources": {
+        "rss": "https://www.elyazmalari.com/feed/",
+        "instagram": null,
+        "x": "https://x.com/elyazmalari",
+        "facebook": null,
+        "youtube": null,
+        "telegram": null
+      },
+      "source_verified": true,
       "lang": "tr",
       "tag": "Teori & Yayın",
       "enabled": true
@@ -1023,10 +1042,18 @@
       "shortName": "Mor Dayanışma",
       "tab": "top",
       "url": "https://www.mordayanisma.org/feed/",
-      "fallbackUrls": [
-        "https://news.google.com/rss/search?q=%22Mor+Dayan%C4%B1%C5%9Fma%22&hl=tr&gl=TR&ceid=TR:tr"
-      ],
+      "website": "https://www.mordayanisma.org",
       "siteUrl": "https://www.mordayanisma.org",
+      "officialDomains": ["mordayanisma.org"],
+      "official_sources": {
+        "rss": "https://www.mordayanisma.org/feed/",
+        "instagram": "https://www.instagram.com/mordayanisma/",
+        "x": "https://x.com/MorDayanismaa",
+        "facebook": null,
+        "youtube": null,
+        "telegram": null
+      },
+      "source_verified": true,
       "lang": "tr",
       "tag": "Kadın",
       "enabled": true
@@ -1037,10 +1064,18 @@
       "shortName": "Özgürlükçü Gençlik",
       "tab": "top",
       "url": "https://ozgurlukcugenclik.org/feed/",
-      "fallbackUrls": [
-        "https://news.google.com/rss/search?q=%22%C3%96zg%C3%BCrl%C3%BCk%C3%A7%C3%BC+Gen%C3%A7lik%22&hl=tr&gl=TR&ceid=TR:tr"
-      ],
+      "website": "https://ozgurlukcugenclik.org",
       "siteUrl": "https://ozgurlukcugenclik.org",
+      "officialDomains": ["ozgurlukcugenclik.org"],
+      "official_sources": {
+        "rss": "https://ozgurlukcugenclik.org/feed/",
+        "instagram": "https://www.instagram.com/ozgurlukcugenclik/",
+        "x": "https://x.com/ozgrlkcugenclik",
+        "facebook": null,
+        "youtube": null,
+        "telegram": null
+      },
+      "source_verified": true,
       "lang": "tr",
       "tag": "Gençlik",
       "enabled": true
@@ -1050,10 +1085,21 @@
       "name": "Kampüs Cadıları",
       "shortName": "Kampüs Cadıları",
       "tab": "top",
-      "url": "https://news.google.com/rss/search?q=%22Kamp%C3%BCs+Cad%C4%B1lar%C4%B1%22&hl=tr&gl=TR&ceid=TR:tr",
+      "url": "",
+      "website": null,
       "siteUrl": "https://x.com/KampusCadilari",
+      "officialDomains": [],
+      "official_sources": {
+        "rss": null,
+        "instagram": "https://www.instagram.com/kampuscadilari/",
+        "x": "https://x.com/KampusCadilari",
+        "facebook": null,
+        "youtube": null,
+        "telegram": null
+      },
+      "source_verified": true,
       "lang": "tr",
-      "tag": "Basın & Sosyal",
+      "tag": "Üniversiteli Kadınlar",
       "enabled": true
     },
     {
@@ -1061,9 +1107,20 @@
       "name": "Her Yer Çocuk",
       "shortName": "Her Yer Çocuk",
       "tab": "top",
-      "url": "https://news.google.com/rss/search?q=%22Her+Yer+%C3%87ocuk%22&hl=tr&gl=TR&ceid=TR:tr",
+      "url": "",
+      "website": null,
       "youtubeHandle": "@heryercocuktv",
       "siteUrl": "https://www.youtube.com/@heryercocuktv",
+      "officialDomains": ["youtube.com", "youtu.be"],
+      "official_sources": {
+        "rss": null,
+        "instagram": "https://www.instagram.com/heryercocuk/",
+        "x": "https://x.com/heryercocuk",
+        "facebook": null,
+        "youtube": "https://www.youtube.com/@heryercocuktv",
+        "telegram": null
+      },
+      "source_verified": true,
       "lang": "tr",
       "tag": "Çocuk Hakları",
       "enabled": true
@@ -1073,8 +1130,19 @@
       "name": "Ekmek ve Onur",
       "shortName": "Ekmek ve Onur",
       "tab": "top",
-      "url": "https://news.google.com/rss/search?q=%22Ekmek+ve+Onur%22&hl=tr&gl=TR&ceid=TR:tr",
+      "url": "",
+      "website": null,
       "siteUrl": "https://x.com/ekmekveonur",
+      "officialDomains": [],
+      "official_sources": {
+        "rss": null,
+        "instagram": "https://www.instagram.com/ekmekveonur/",
+        "x": "https://x.com/ekmekveonur",
+        "facebook": null,
+        "youtube": null,
+        "telegram": null
+      },
+      "source_verified": true,
       "lang": "tr",
       "tag": "Emek & İşçi",
       "enabled": true
@@ -1085,7 +1153,18 @@
       "shortName": "Yol Erenleri",
       "tab": "top",
       "url": "https://www.yolerenleri.org/feed/",
+      "website": "https://www.yolerenleri.org",
       "siteUrl": "https://www.yolerenleri.org",
+      "officialDomains": ["yolerenleri.org"],
+      "official_sources": {
+        "rss": "https://www.yolerenleri.org/feed/",
+        "instagram": null,
+        "x": "https://x.com/YErenleri",
+        "facebook": null,
+        "youtube": null,
+        "telegram": null
+      },
+      "source_verified": true,
       "lang": "tr",
       "tag": "Alevi & İnanç",
       "enabled": true

@@ -47,16 +47,111 @@ class FeedEngine(private val context: Context) {
         )
     }
 
-    /** Returns cached or bundled feeds immediately (<40ms) so the app opens with zero loading screen wait. */
+    /** Returns cached or bundled feeds immediately (<40ms) with backward cleanup of legacy 3rd-party TÖP items. */
     fun getCachedFeedsOnly(): String {
-        val cache = File(context.filesDir, CACHE_FILE)
-        if (cache.exists() && cache.length() > 200) {
-            try {
-                return cache.readText(Charsets.UTF_8)
-            } catch (_: Exception) {
+        val raw = run {
+            val cache = File(context.filesDir, CACHE_FILE)
+            if (cache.exists() && cache.length() > 200) {
+                try {
+                    cache.readText(Charsets.UTF_8)
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+        } ?: readAssetText("www/data/feeds.json")
+        return sanitizeCachedTopItems(raw)
+    }
+
+    private fun extractBareHost(urlStr: String): String {
+        return try {
+            val h = URL(urlStr).host.lowercase(Locale.US)
+            if (h.startsWith("www.")) h.removePrefix("www.") else h
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun isOfficialTopItem(item: JSONObject, src: JSONObject): Boolean {
+        if (src.optString("tab") != "top") return true
+        if (!src.optBoolean("source_verified", true)) return false
+        val link = item.optString("link").trim()
+        if (!link.startsWith("http://") && !link.startsWith("https://")) return false
+        val host = extractBareHost(link)
+        if (host.isBlank() || host.contains("news.google.com") || host.contains("bing.com")) return false
+
+        val allowed = HashSet<String>()
+        val doms = src.optJSONArray("officialDomains")
+        if (doms != null) {
+            for (i in 0 until doms.length()) {
+                val d = doms.optString(i).lowercase(Locale.US).removePrefix("www.")
+                if (d.isNotBlank()) allowed.add(d)
             }
         }
-        return readAssetText("www/data/feeds.json")
+        val website = src.optString("website")
+        if (website.startsWith("http")) allowed.add(extractBareHost(website))
+        val off = src.optJSONObject("official_sources")
+        if (off != null) {
+            val rss = off.optString("rss")
+            if (rss.startsWith("http")) allowed.add(extractBareHost(rss))
+            if (off.optString("youtube").startsWith("http")) {
+                allowed.add("youtube.com"); allowed.add("youtu.be"); allowed.add("m.youtube.com")
+            }
+            if (off.optString("telegram").isNotBlank()) allowed.add("t.me")
+            if (off.optString("instagram").startsWith("http")) allowed.add("instagram.com")
+            if (off.optString("x").startsWith("http")) { allowed.add("x.com"); allowed.add("twitter.com") }
+            if (off.optString("facebook").startsWith("http")) allowed.add("facebook.com")
+        }
+        if (src.optString("youtubeHandle").isNotBlank() || src.optString("youtubeChannelId").isNotBlank()) {
+            allowed.add("youtube.com"); allowed.add("youtu.be"); allowed.add("m.youtube.com")
+        }
+        if (allowed.isEmpty()) return false
+        return allowed.any { ah -> host == ah || host.endsWith(".$ah") }
+    }
+
+    private fun sanitizeCachedTopItems(rawJson: String): String {
+        return try {
+            val root = JSONObject(rawJson)
+            val items = root.optJSONArray("items") ?: return rawJson
+            val cfgSources = JSONObject(readAssetText("www/sources.json")).optJSONArray("sources") ?: return rawJson
+            val topSrcMap = HashMap<String, JSONObject>()
+            for (i in 0 until cfgSources.length()) {
+                val s = cfgSources.optJSONObject(i) ?: continue
+                if (s.optString("tab") == "top") topSrcMap[s.optString("id")] = s
+            }
+            val cleaned = JSONArray()
+            var removed = false
+            for (i in 0 until items.length()) {
+                val it = items.optJSONObject(i) ?: continue
+                if (it.optString("tab") == "top") {
+                    val src = topSrcMap[it.optString("sourceId")]
+                    if (src == null || !isOfficialTopItem(it, src)) {
+                        removed = true
+                        continue
+                    }
+                    if (it.optString("platform").isBlank()) {
+                        val link = it.optString("link")
+                        when {
+                            link.contains("youtube.com") || link.contains("youtu.be") -> {
+                                it.put("platform", "youtube").put("platformLabel", "YouTube")
+                            }
+                            link.contains("t.me/") -> {
+                                it.put("platform", "telegram").put("platformLabel", "Telegram")
+                            }
+                            else -> {
+                                it.put("platform", "web").put("platformLabel", "Resmî Web")
+                            }
+                        }
+                    }
+                }
+                cleaned.put(it)
+            }
+            if (!removed) return rawJson
+            root.put("items", cleaned)
+            root.put("sources", cfgSources)
+            root.toString()
+        } catch (_: Exception) {
+            rawJson
+        }
     }
 
     fun isCacheStale(): Boolean {
@@ -384,17 +479,108 @@ class FeedEngine(private val context: Context) {
         }
     }
 
+    private fun resolveYoutubeFeedUrl(handle: String): String {
+        val clean = handle.trim().removePrefix("@")
+        if (clean.isBlank()) return ""
+        return try {
+            val html = httpGetHeadChunk("https://www.youtube.com/@$clean", 6500, 180 * 1024)
+            val patterns = listOf(
+                Regex("\"channelId\":\"(UC[a-zA-Z0-9_-]{22})\""),
+                Regex("\"externalId\":\"(UC[a-zA-Z0-9_-]{22})\""),
+                Regex("channel_id=(UC[a-zA-Z0-9_-]{22})")
+            )
+            for (p in patterns) {
+                val m = p.find(html)
+                if (m != null) return "https://www.youtube.com/feeds/videos.xml?channel_id=${m.groupValues[1]}"
+            }
+            ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun fetchPublicTelegramChannel(tgRef: String, src: JSONObject): List<JSONObject> {
+        val m = Regex("(?:t\\.me/(?:s/)?|@)?([A-Za-z0-9_]{4,})").find(tgRef.trim()) ?: return emptyList()
+        val handle = m.groupValues[1]
+        val items = mutableListOf<JSONObject>()
+        try {
+            val html = httpGetText("https://t.me/s/$handle", 7000)
+            val blocks = html.split(Regex("<div[^>]+class=\"tgme_widget_message_wrap\\b")).drop(1)
+            for (blk in blocks.takeLast(MAX_ITEMS_PER_SOURCE)) {
+                val postRef = Regex("data-post=\"([^\"]+)\"").find(blk)?.groupValues?.getOrNull(1)?.trim() ?: continue
+                val link = "https://t.me/$postRef"
+                val rawMsg = Regex("<div[^>]+class=\"tgme_widget_message_text[^\"]*\"[^>]*>(.*?)</div>", setOf(RegexOption.DOT_MATCHES_ALL))
+                    .find(blk)?.groupValues?.getOrNull(1) ?: ""
+                val text = stripHtml(rawMsg)
+                if (text.length < 12) continue
+                val firstLine = text.substringBefore("\n").trim()
+                val title = if (firstLine.length > 118) firstLine.take(115).substringBeforeLast(" ") + "…" else firstLine
+                val summary = if (text.length > 280) text.take(280).substringBeforeLast(" ") + "…" else text
+                val dtRaw = Regex("<time[^>]+datetime=\"([^\"]+)\"").find(blk)?.groupValues?.getOrNull(1) ?: ""
+                val (isoDate, tsSec) = parseDate(dtRaw)
+                val img = Regex("background-image:url\\('([^']+)'\\)").find(blk)?.groupValues?.getOrNull(1)?.takeIf { it.startsWith("http") } ?: ""
+                val id = sha1("${src.optString("id")}:$link").take(14)
+                items.add(
+                    JSONObject()
+                        .put("id", id)
+                        .put("title", title)
+                        .put("link", link)
+                        .put("summary", summary)
+                        .put("content", if (text.length > summary.length + 40) text.take(4000) else "")
+                        .put("image", img)
+                        .put("publishedAt", isoDate)
+                        .put("timestamp", tsSec)
+                        .put("author", "@$handle")
+                        .put("categories", JSONArray().put("Telegram"))
+                        .put("sourceId", src.optString("id"))
+                        .put("sourceName", src.optString("shortName").ifBlank { src.optString("name") })
+                        .put("sourceFullName", src.optString("name"))
+                        .put("sourceTag", src.optString("tag"))
+                        .put("platform", "telegram")
+                        .put("platformLabel", "Telegram")
+                        .put("tab", src.optString("tab"))
+                        .put("lang", src.optString("lang", "tr"))
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return items
+    }
+
     private fun fetchSource(src: JSONObject): Pair<List<JSONObject>, JSONObject> {
-        val urls = mutableListOf(src.optString("url"))
-        val fallbacks = src.optJSONArray("fallbackUrls")
-        if (fallbacks != null) {
-            for (i in 0 until fallbacks.length()) urls.add(fallbacks.optString(i))
+        val isTop = src.optString("tab") == "top"
+        val official = src.optJSONObject("official_sources")
+
+        if (isTop && !src.optBoolean("source_verified", true)) {
+            val st = JSONObject()
+                .put("id", src.optString("id"))
+                .put("name", src.optString("name"))
+                .put("tab", src.optString("tab"))
+                .put("ok", true)
+                .put("count", 0)
+                .put("error", "Doğrulanmış resmî kaynak bekleniyor")
+            return emptyList<JSONObject>() to st
         }
 
-        var items = listOf<JSONObject>()
+        val urls = mutableListOf<String>()
+        val primaryUrl = src.optString("url").ifBlank { official?.optString("rss") ?: "" }
+        if (primaryUrl.isNotBlank()) urls.add(primaryUrl)
+        val fallbacks = src.optJSONArray("fallbackUrls")
+        if (fallbacks != null) {
+            for (i in 0 until fallbacks.length()) {
+                val u = fallbacks.optString(i)
+                if (u.isNotBlank()) urls.add(u)
+            }
+        }
+        val filteredUrls = if (isTop) {
+            urls.filter { !it.contains("news.google.com") && !it.contains("bing.com") }
+        } else {
+            urls
+        }
+
+        var items = mutableListOf<JSONObject>()
         var err = ""
-        for (u in urls) {
-            if (u.isNullOrBlank()) continue
+        for (u in filteredUrls) {
             try {
                 val xml = httpGetText(u, 6000)
                 val parsed = if (u.contains("resmigazete.gov.tr") && xml.take(1000).contains("<html", ignoreCase = true)) {
@@ -403,7 +589,12 @@ class FeedEngine(private val context: Context) {
                     parseFeedXml(xml, src, u)
                 }
                 if (parsed.isNotEmpty()) {
-                    items = parsed
+                    if (isTop) {
+                        for (it in parsed) {
+                            it.put("platform", "web").put("platformLabel", "Resmî Web")
+                        }
+                    }
+                    items = parsed.toMutableList()
                     err = ""
                     break
                 }
@@ -412,28 +603,61 @@ class FeedEngine(private val context: Context) {
             }
         }
 
+        // Official YouTube channel Atom RSS (channelId or @handle)
+        var ytUrl = ""
         val ytId = src.optString("youtubeChannelId")
+        val ytHandle = src.optString("youtubeHandle")
         if (ytId.isNotBlank()) {
-            val ytUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=$ytId"
-            if (ytUrl != src.optString("url")) {
-                try {
-                    val ytXml = httpGetText(ytUrl, 5500)
-                    val ytItems = parseFeedXml(ytXml, src, ytUrl)
-                    items = (items + ytItems).distinctBy { it.optString("link") }
-                } catch (_: Exception) {
-                }
+            ytUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=$ytId"
+        } else if (ytHandle.isNotBlank()) {
+            ytUrl = resolveYoutubeFeedUrl(ytHandle)
+        } else if (isTop && official != null) {
+            val ytOff = official.optString("youtube")
+            if (ytOff.contains("/channel/")) {
+                val cid = ytOff.substringAfter("/channel/").substringBefore("/").substringBefore("?")
+                if (cid.startsWith("UC")) ytUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=$cid"
+            } else if (ytOff.contains("/@")) {
+                val h = ytOff.substringAfter("/@").substringBefore("/").substringBefore("?")
+                ytUrl = resolveYoutubeFeedUrl(h)
             }
         }
 
+        if (ytUrl.isNotBlank() && ytUrl != primaryUrl) {
+            try {
+                val ytXml = httpGetText(ytUrl, 5500)
+                val ytItems = parseFeedXml(ytXml, src, ytUrl)
+                if (isTop) {
+                    for (it in ytItems) {
+                        it.put("platform", "youtube").put("platformLabel", "YouTube")
+                    }
+                }
+                items.addAll(ytItems)
+            } catch (_: Exception) {
+            }
+        }
+
+        // Official public Telegram channel
+        if (isTop && official != null) {
+            val tg = official.optString("telegram")
+            if (tg.isNotBlank()) {
+                items.addAll(fetchPublicTelegramChannel(tg, src))
+            }
+        }
+
+        val finalItems = (if (isTop) items.filter { isOfficialTopItem(it, src) } else items)
+            .distinctBy { it.optString("link") }
+            .sortedByDescending { it.optDouble("timestamp", 0.0) }
+
+        val hasSocialOnly = isTop && filteredUrls.isEmpty() && ytUrl.isBlank() && (official?.optString("telegram").isNullOrBlank())
         val status = JSONObject()
             .put("id", src.optString("id"))
             .put("name", src.optString("name"))
             .put("tab", src.optString("tab"))
-            .put("ok", items.isNotEmpty())
-            .put("count", items.size)
-            .put("error", if (items.isNotEmpty()) "" else err)
+            .put("ok", finalItems.isNotEmpty() || hasSocialOnly)
+            .put("count", finalItems.size)
+            .put("error", if (finalItems.isNotEmpty() || hasSocialOnly) "" else err)
 
-        return items to status
+        return finalItems to status
     }
 
     private fun httpGetText(urlStr: String, timeoutMs: Int): String {
@@ -566,6 +790,7 @@ class FeedEngine(private val context: Context) {
                             if (image.isBlank()) image = youtubeThumb(cleanLink)
                             image = upgradeImageUrl(image)
 
+                            val fullBodyText = stripHtml(if (content.length > desc.length) content else desc)
                             var cleanSummary = stripHtml(if (desc.isNotBlank()) desc else content)
                             if (isGnews && author.isNotBlank()) {
                                 val srcClean = stripHtml(author)
@@ -576,6 +801,7 @@ class FeedEngine(private val context: Context) {
                             if (cleanSummary.length > 280) {
                                 cleanSummary = cleanSummary.take(280).substringBeforeLast(" ") + "…"
                             }
+                            val savedContent = if (fullBodyText.length > cleanSummary.length + 50) fullBodyText.take(4500) else ""
 
                             val (isoDate, tsSec) = parseDate(pubDate.trim())
                             val id = sha1("${src.optString("id")}:$cleanLink").take(14)
@@ -586,7 +812,7 @@ class FeedEngine(private val context: Context) {
                                     .put("title", cleanTitle)
                                     .put("link", cleanLink)
                                     .put("summary", cleanSummary)
-                                    .put("content", "")
+                                    .put("content", savedContent)
                                     .put("image", image)
                                     .put("publishedAt", isoDate)
                                     .put("timestamp", tsSec)
@@ -624,14 +850,77 @@ class FeedEngine(private val context: Context) {
     }
 
     fun translateTextsToTr(texts: List<String>): List<String> {
-        return texts.map { txt ->
-            if (txt.isBlank()) ""
-            else try {
-                translateSingleToTr(txt)
-            } catch (_: Exception) {
-                decodeHtmlEntities(txt)
+        if (texts.isEmpty()) return emptyList()
+        if (texts.size <= 2) {
+            return texts.map { txt ->
+                if (txt.isBlank()) ""
+                else try {
+                    translateSingleToTr(txt)
+                } catch (_: Exception) {
+                    decodeHtmlEntities(txt)
+                }
             }
         }
+
+        // Batch paragraphs into <= 1350 char groups and translate in parallel (~15x faster, zero freeze)
+        val sep = "\n§§§\n"
+        val batches = mutableListOf<Pair<List<Int>, String>>()
+        var curIds = mutableListOf<Int>()
+        var curParts = mutableListOf<String>()
+        var curLen = 0
+
+        for (i in texts.indices) {
+            val clean = decodeHtmlEntities(texts[i]).trim()
+            if (clean.isBlank()) continue
+            if (curParts.isNotEmpty() && curLen + clean.length + sep.length > 1350) {
+                batches.add(curIds to curParts.joinToString(sep))
+                curIds = mutableListOf()
+                curParts = mutableListOf()
+                curLen = 0
+            }
+            curIds.add(i)
+            curParts.add(clean.take(1300))
+            curLen += clean.length + sep.length
+        }
+        if (curParts.isNotEmpty()) {
+            batches.add(curIds to curParts.joinToString(sep))
+        }
+
+        val out = MutableList(texts.size) { decodeHtmlEntities(texts[it]) }
+        val pool = Executors.newFixedThreadPool(minOf(6, batches.size.coerceAtLeast(1)))
+        try {
+            val futures = batches.map { (idxs, joined) ->
+                pool.submit {
+                    try {
+                        val tr = translateSingleToTr(joined)
+                        val split = tr.split(Regex("\\s*§§§\\s*"))
+                        if (split.size == idxs.size) {
+                            for (k in idxs.indices) {
+                                out[idxs[k]] = cleanTranslationText(split[k])
+                            }
+                        } else {
+                            // Fallback per paragraph within this small batch if delimiter was altered
+                            for (idx in idxs) {
+                                try {
+                                    out[idx] = translateSingleToTr(texts[idx])
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            for (f in futures) {
+                try {
+                    f.get()
+                } catch (_: Exception) {
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+        return out
     }
 
     private fun collectParagraphsFromHtml(chunk: String): List<String> {
@@ -653,36 +942,45 @@ class FeedEngine(private val context: Context) {
         return out
     }
 
+    fun extractParagraphsFromHtml(html: String): String {
+        val titleMatch = Regex("<meta[^>]+(?:property|name)=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.getOrNull(1)
+            ?: Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .find(html)?.groupValues?.getOrNull(1)
+            ?: ""
+        val cleaned = html
+            .replace(Regex("<(script|style|noscript|nav|footer|header|aside|form|svg|iframe|button)[^>]*>.*?</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+
+        val articleMatches = Regex("<article\\b[^>]*>(.*?)</article>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .findAll(cleaned)
+            .map { it.groupValues[1] }
+            .toList()
+        val longestArticle = articleMatches.maxByOrNull { it.length }
+        val mainChunk = Regex("<main\\b[^>]*>(.*?)</main>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(cleaned)?.groupValues?.getOrNull(1)
+
+        var found = if (longestArticle != null) collectParagraphsFromHtml(longestArticle) else emptyList()
+        if (found.size < 2 && mainChunk != null) {
+            found = collectParagraphsFromHtml(mainChunk)
+        }
+        if (found.size < 2) {
+            found = collectParagraphsFromHtml(cleaned)
+        }
+
+        val paras = JSONArray()
+        for (p in found) paras.put(p)
+
+        return JSONObject()
+            .put("ok", paras.length() > 0)
+            .put("title", decodeHtmlEntities(stripHtml(titleMatch)))
+            .put("paragraphs", paras)
+            .toString()
+    }
+
     fun extractArticleJson(articleUrl: String): String {
         return try {
             val html = httpGetText(articleUrl, 10000)
-            val cleaned = html
-                .replace(Regex("<(script|style|noscript|nav|footer|header|aside|form|svg|iframe|button)[^>]*>.*?</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
-
-            // Prefer itemprop=articleBody or <article> or <main>, falling back to full cleaned HTML
-            val articleMatches = Regex("<article\\b[^>]*>(.*?)</article>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-                .findAll(cleaned)
-                .map { it.groupValues[1] }
-                .toList()
-            val longestArticle = articleMatches.maxByOrNull { it.length }
-            val mainChunk = Regex("<main\\b[^>]*>(.*?)</main>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-                .find(cleaned)?.groupValues?.getOrNull(1)
-
-            var found = if (longestArticle != null) collectParagraphsFromHtml(longestArticle) else emptyList()
-            if (found.size < 2 && mainChunk != null) {
-                found = collectParagraphsFromHtml(mainChunk)
-            }
-            if (found.size < 2) {
-                found = collectParagraphsFromHtml(cleaned)
-            }
-
-            val paras = JSONArray()
-            for (p in found) paras.put(p)
-
-            JSONObject()
-                .put("ok", paras.length() > 0)
-                .put("paragraphs", paras)
-                .toString()
+            extractParagraphsFromHtml(html)
         } catch (e: Exception) {
             JSONObject().put("ok", false).put("error", e.message ?: "Hata").toString()
         }

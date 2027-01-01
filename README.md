@@ -19,7 +19,7 @@
 
 ---
 
-## Öne Çıkan Özellikler (`v1.9.2`)
+## Öne Çıkan Özellikler (`v2.0.0`)
 
 - **5 Sekme · 87 Doğrulanmış Canlı Kaynak**
   - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV (+ YouTube), Yeni Yaşam
@@ -46,7 +46,7 @@
 ## Kurulum ve Kullanım
 
 ### Android (`KUPUR.apk`)
-- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v1.9.2)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
+- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v2.0.0)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
 - Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
 
 ### Windows (`KUPUR.exe`)
@@ -61,6 +61,11 @@
 ---
 
 ## Sürüm Geçmişi
+
+### `v2.0.0` — TÖP & Alanlar Resmî Kaynak Mimarisi, Akıllı Arşiv Kurtarma Motoru & Ses/Çeviri İyileştirmeleri
+- **TÖP & Alanlar Yalnızca Resmî Kanallar:** Google News / Bing News üçüncü parti aramaları TÖP & Alanlar sekmesinden tamamen kaldırıldı. Yalnızca her alanın doğrulanmış resmî kanalları (`Resmî Web`, `YouTube`, `Telegram`, `Instagram`, `X`, `Facebook`) kabul edilir; eski üçüncü parti önbellek kayıtları otomatik temizlenir; yeni paylaşım olmayan alanlarda üçüncü parti haber yerine doğrudan resmî sosyal medya bağlantılı temiz boş durum gösterilir. *(Sol/Sosyalist, Türkiye, Yerel Basın ve Dünya sekmeleri değişmeden korunur.)*
+- **Akıllı Arşiv & Tam Metin Kurtarma Motoru (Windows, Android, Web/PWA):** Özellikle **Dünya** sekmesinde açılan haberlerde 5 aşamalı kurtarma hattı (*Orijinal Kaynak → Wayback Machine CDX Arşivi → Archive.today → RSS Açık Erişim → Dürüst Kısmi İçerik / Erişim Sağlanamadı*) çalışır. Paywall/CAPTCHA asla atlatılmaz; akıllı TTL önbelleği (tam 7 gün, kısmi 24 saat, başarısız 30 dk), başlık/URL uyum doğrulaması, kaynak durum şeridi, çevrimdışı yer imi kaydı, Türkçe çeviri ve `female_3` seslendirme tam uyumludur.
+- **Donma Giderimi & Türkçe TTS Telaffuz Düzeltmeleri:** Android'de tam metin çekimi ve çeviri köprüleri arka plan iş parçacıklarına (`translateAsync`, `extractArticleAsync`) taşındı; Türkçe kısaltma (`ABD`, `TBMM`, `TÖP`, `SGK`, `DİSK` vb.) ve yabancı özel isim (`Eisenkot` → `Ayzenkot` vb.) seslendirme kuralları genişletildi.
 
 ### `v1.9.2` — Akıllı Editoryal Bildirim Motoru, Clickbait Temizleyici & `InboxStyle`
 - **Tık Tuzağı (Clickbait) Okuyucu & Yeniden Başlıklandırıcı:** Cloudflare Worker (`rss-proxy.js`) belirsiz/tık tuzağı manşetleri algılayıp haberin içeriğini okur; boş spekülasyonları eler, önemli haberleri ise **Cloudflare Workers AI (Llama 3.1)** ve yerleşik Türkçe özetleyiciyle net, açıklayıcı manşete dönüştürür.

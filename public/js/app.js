@@ -8,7 +8,7 @@
  * - Local live API + 24/7 static GitHub Pages compatibility
  */
 
-const APP_VERSION = '1.9.2';
+const APP_VERSION = '2.0.0';
 // Canlı Cloudflare Worker RSS Edge Proxy + Arka Plan Push Sunucusu (0 GitHub Actions cron maliyeti)
 const WEB_RSS_PROXY = 'https://kupur-rss-proxy.efecanaz36.workers.dev';
 
@@ -188,6 +188,8 @@ const state = {
   customSources: readJsonStorage(STORAGE.customSources, []),
   dirCollapsed: localStorage.getItem(STORAGE.dirCollapsed) === '1',
   activeArticle: null,
+  readerOpSeq: 0,
+  readerRecovery: null,
   readerLang: 'orig',
   readerFullParasOrig: null,
   readerFullParasTr: null,
@@ -201,6 +203,7 @@ const state = {
   serverVersion: '',
   updateInfo: null,
   speakingArticleId: null,
+  speechOpSeq: 0,
   nativeTtsActive: false,
   activeSession: null, // { sessionId, totalChunks, currentIdx, ext, label, lang }
   cloudSession: null, // Android network-independent Pocket TTS progressive session
@@ -438,14 +441,59 @@ function canLiveTranslate() {
   return state.mode === 'local' || state.mode === 'android' || state.mode === 'static';
 }
 
-async function translateLiveOnDemand(texts, sourceLang = 'auto') {
-  if (state.mode === 'android' && window.KupurAndroid && typeof window.KupurAndroid.translateJson === 'function') {
+const _androidAsyncCallbacks = new Map();
+let _androidAsyncSeq = 1;
+
+window.__kupurOnAndroidAsync = (reqId, rawJson) => {
+  const entry = _androidAsyncCallbacks.get(reqId);
+  if (!entry) return;
+  _androidAsyncCallbacks.delete(reqId);
+  clearTimeout(entry.timer);
+  try {
+    entry.resolve(rawJson ? JSON.parse(rawJson) : null);
+  } catch {
+    entry.resolve(null);
+  }
+};
+
+function callAndroidAsync(methodName, argStr, timeoutMs = 22000) {
+  return new Promise((resolve) => {
+    if (!window.KupurAndroid || typeof window.KupurAndroid[methodName] !== 'function') {
+      resolve(null);
+      return;
+    }
+    const reqId = _androidAsyncSeq++;
+    const timer = setTimeout(() => {
+      _androidAsyncCallbacks.delete(reqId);
+      resolve(null);
+    }, timeoutMs);
+    _androidAsyncCallbacks.set(reqId, { resolve, timer });
     try {
-      const raw = window.KupurAndroid.translateJson(JSON.stringify(texts));
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      window.KupurAndroid[methodName](reqId, argStr);
     } catch {
+      clearTimeout(timer);
+      _androidAsyncCallbacks.delete(reqId);
+      resolve(null);
+    }
+  });
+}
+
+async function translateLiveOnDemand(texts, sourceLang = 'auto') {
+  if (state.mode === 'android' && window.KupurAndroid) {
+    // Non-blocking async bridge prevents WebView UI freeze during multi-paragraph Dünya translations
+    if (typeof window.KupurAndroid.translateAsync === 'function') {
+      const parsed = await callAndroidAsync('translateAsync', JSON.stringify(texts), 25000);
+      if (Array.isArray(parsed)) return parsed;
       return null;
+    }
+    if (typeof window.KupurAndroid.translateJson === 'function') {
+      try {
+        const raw = window.KupurAndroid.translateJson(JSON.stringify(texts));
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        return null;
+      }
     }
   }
   if (state.mode === 'local') {
@@ -534,6 +582,7 @@ function playAudioUrl(audioUrl, label) {
 }
 
 function stopAllSpeech(hideBar = false) {
+  state.speechOpSeq += 1;
   if (state.activeSession && state.activeSession.sessionId && state.mode === 'local') {
     const sid = state.activeSession.sessionId;
     fetch('./api/tts/cancel', {
@@ -686,29 +735,234 @@ async function speakTextWithPocketTTS(text, label, articleId = null, lang = 'tr'
   }
 }
 
-async function loadFullArticleParagraphs(article) {
+function extractHostClient(raw = '') {
+  try {
+    return new URL(raw).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+function isOfficialTopItemClient(item, sourcesById = null) {
+  if (!item || item.tab !== 'top') return true;
+  const link = String(item.link || '').trim();
+  const host = extractHostClient(link);
+  if (!host) return false;
+  if (
+    host === 'news.google.com' ||
+    host.endsWith('.news.google.com') ||
+    host === 'google.com' ||
+    host.endsWith('.google.com') ||
+    host === 'bing.com' ||
+    host.endsWith('.bing.com')
+  ) {
+    return false;
+  }
+
+  const src = sourcesById ? sourcesById.get(item.sourceId) : state.sources.find((s) => s.id === item.sourceId);
+  if (!src) return false;
+  if (src.source_verified === false) return false;
+
+  const allowedDomains = new Set(
+    (Array.isArray(src.officialDomains) ? src.officialDomains : [])
+      .map((d) => String(d || '').toLowerCase().replace(/^www\./, ''))
+      .filter(Boolean)
+  );
+  if (src.website) {
+    const wh = extractHostClient(src.website);
+    if (wh) allowedDomains.add(wh);
+  }
+  if (src.siteUrl) {
+    const sh = extractHostClient(src.siteUrl);
+    if (sh && !sh.includes('google.com') && !sh.includes('bing.com') && !sh.includes('instagram.com') && !sh.includes('x.com') && !sh.includes('twitter.com') && !sh.includes('youtube.com')) {
+      allowedDomains.add(sh);
+    }
+  }
+  for (const dom of allowedDomains) {
+    if (host === dom || host.endsWith('.' + dom)) return true;
+  }
+
+  const official = src.official_sources || {};
+  const lowerLink = link.toLowerCase();
+  if ((host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be') && official.youtube) {
+    return true;
+  }
+  if ((host === 't.me' || host === 'telegram.me') && official.telegram) {
+    const handle = String(official.telegram).replace(/^@/, '').toLowerCase();
+    if (handle && lowerLink.includes(`/${handle}`)) return true;
+  }
+  if ((host === 'instagram.com' || host.endsWith('.instagram.com')) && official.instagram) {
+    const handle = String(official.instagram).replace(/^@/, '').toLowerCase();
+    if (handle && lowerLink.includes(`/${handle}`)) return true;
+  }
+  if ((host === 'x.com' || host === 'twitter.com') && official.x) {
+    const handle = String(official.x).replace(/^@/, '').toLowerCase();
+    if (handle && lowerLink.includes(`/${handle}`)) return true;
+  }
+  if ((host === 'facebook.com' || host.endsWith('.facebook.com')) && official.facebook) {
+    const handle = String(official.facebook).replace(/^@/, '').toLowerCase();
+    if (handle && lowerLink.includes(`/${handle}`)) return true;
+  }
+  return false;
+}
+
+function sanitizeTopItems(items, sources) {
+  if (!Array.isArray(items)) return [];
+  const srcList = Array.isArray(sources) && sources.length ? sources : state.sources;
+  const byId = new Map(srcList.map((s) => [s.id, s]));
+  return items.filter((it) => isOfficialTopItemClient(it, byId));
+}
+
+function detectPlatformBadge(item) {
+  if (!item || item.tab !== 'top') return null;
+  if (item.platform && item.platformLabel) {
+    return { key: String(item.platform).toLowerCase(), label: String(item.platformLabel) };
+  }
+  const host = extractHostClient(item.link || '');
+  if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be') {
+    return { key: 'youtube', label: 'YouTube' };
+  }
+  if (host === 't.me' || host === 'telegram.me') {
+    return { key: 'telegram', label: 'Telegram' };
+  }
+  if (host === 'instagram.com' || host.endsWith('.instagram.com')) {
+    return { key: 'instagram', label: 'Instagram' };
+  }
+  if (host === 'x.com' || host === 'twitter.com') {
+    return { key: 'x', label: 'X' };
+  }
+  if (host === 'facebook.com' || host.endsWith('.facebook.com')) {
+    return { key: 'facebook', label: 'Facebook' };
+  }
+  return { key: 'web', label: 'Resmî Web' };
+}
+
+function renderPlatformBadge(item) {
+  const b = detectPlatformBadge(item);
+  if (!b) return '';
+  return `<span class="platform-badge platform-${escapeHtml(b.key)}" title="Doğrulanmış resmî kanal">${escapeHtml(b.label)}</span>`;
+}
+
+function formatArchiveDate(iso) {
+  if (!iso) return '';
+  const ms = Date.parse(iso);
+  if (!ms || Number.isNaN(ms)) return '';
+  return new Intl.DateTimeFormat('tr-TR', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(ms));
+}
+
+async function loadFullArticleParagraphs(article, opts = {}) {
+  if (!article || !article.link) return null;
   if (article.link.includes('news.google.com') || article.link.includes('youtube.com')) {
     return null;
   }
-  if (state.mode === 'android' && window.KupurAndroid && typeof window.KupurAndroid.extractArticleJson === 'function') {
-    try {
-      const raw = window.KupurAndroid.extractArticleJson(article.link);
-      const data = JSON.parse(raw);
-      if (data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length) return data;
-    } catch {
-      return null;
-    }
+  if (!opts.force && Array.isArray(article._savedParagraphs) && article._savedParagraphs.length) {
+    return {
+      ok: true,
+      status: 'full',
+      sourceType: article._savedSourceType || 'original',
+      sourceLabel: article._savedSourceLabel || 'Kayıtlı Küpür',
+      originalUrl: article.link,
+      archiveUrl: article._savedArchiveUrl || '',
+      archivedAt: article._savedArchivedAt || '',
+      paragraphs: article._savedParagraphs,
+      fromCache: true,
+    };
   }
-  if (state.mode === 'local') {
-    try {
-      const res = await fetch(`./api/article?url=${encodeURIComponent(article.link)}`);
-      const data = await res.json();
-      if (data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length) return data;
-    } catch {
-      return null;
+  if (!opts.force && article._extractCache) return article._extractCache;
+  if (!opts.force && article._extractPromise) return article._extractPromise;
+
+  const reqPayload = {
+    url: article.link,
+    title: article.title || '',
+    rssContent: article.content || '',
+    rssSummary: article.summary || '',
+    force: Boolean(opts.force),
+  };
+
+  const task = (async () => {
+    if (state.mode === 'android' && window.KupurAndroid) {
+      if (typeof window.KupurAndroid.extractArticleAsync === 'function') {
+        const data = await callAndroidAsync('extractArticleAsync', JSON.stringify(reqPayload), 24000);
+        if (data && typeof data === 'object') {
+          article._extractCache = data;
+          return data;
+        }
+        return null;
+      }
+      if (typeof window.KupurAndroid.extractArticleJson === 'function') {
+        try {
+          const raw = window.KupurAndroid.extractArticleJson(article.link);
+          const data = JSON.parse(raw);
+          if (data && typeof data === 'object') {
+            article._extractCache = data;
+            return data;
+          }
+        } catch {
+          return null;
+        }
+      }
     }
+    if (state.mode === 'local') {
+      try {
+        const res = await fetch('./api/article/recover', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(reqPayload),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && typeof data === 'object') {
+            article._extractCache = data;
+            return data;
+          }
+        }
+      } catch {
+        return null;
+      }
+    }
+    if (state.mode === 'static' && WEB_RSS_PROXY) {
+      try {
+        const q = `${WEB_RSS_PROXY.replace(/\/$/, '')}/article?url=${encodeURIComponent(article.link)}&title=${encodeURIComponent(article.title || '')}`;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 14000);
+        const res = await fetch(q, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
+        if (res.ok) {
+          const data = await res.json();
+          if (data && typeof data === 'object') {
+            if ((!data.paragraphs || !data.paragraphs.length) && (article.content || article.summary)) {
+              const fbParas = String(article.content || article.summary)
+                .split(/\n+/)
+                .map((p) => p.trim())
+                .filter((p) => p.length >= 25);
+              if (fbParas.length) {
+                data.ok = true;
+                data.status = 'partial';
+                data.sourceType = 'partial';
+                data.sourceLabel = 'Kısmi İçerik';
+                data.paragraphs = fbParas;
+              }
+            }
+            article._extractCache = data;
+            return data;
+          }
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    return null;
+  })();
+
+  article._extractPromise = task;
+  try {
+    return await task;
+  } finally {
+    article._extractPromise = null;
   }
-  return null;
 }
 
 async function speakArticle(article, opts = {}) {
@@ -716,18 +970,41 @@ async function speakArticle(article, opts = {}) {
   const foreign = isForeign(article);
   // Respect user's active language selection (Orijinal EN vs Türkçe Çeviri)
   const speechLang = forceLang || (foreign && !shouldShowTr(article) ? 'en' : 'tr');
+
+  // Cancel any previous in-flight speak/translate pipeline so rapid taps never collide or freeze
+  stopAllSpeech(false);
+  const opSeq = state.speechOpSeq;
+  state.speakingArticleId = article.id;
+
+  // If Turkish narration is requested on a foreign article whose headline/summary isn't translated yet, translate non-blockingly first
+  if (foreign && speechLang === 'tr' && !article.titleTr && canLiveTranslate()) {
+    showAudioBar(`Türkçeye çevriliyor: ${article.title}`, true);
+    const pair = await translateLiveOnDemand([article.title, article.summary || ''], article.lang || 'en');
+    if (state.speechOpSeq !== opSeq) return;
+    if (pair) {
+      article.titleTr = decodeHtmlEntities(pair[0] || article.title);
+      article.summaryTr = decodeHtmlEntities(pair[1] || article.summary);
+    }
+  }
+
   const title = speechLang === 'tr' && foreign && article.titleTr ? article.titleTr : article.title;
 
   let body = fullTextOverride || '';
   if (!body && fullArticle) {
     showAudioBar(`Tam metin alınıyor: ${title}`, true);
     const extracted = await loadFullArticleParagraphs(article);
+    if (state.speechOpSeq !== opSeq) return;
     if (extracted && extracted.paragraphs && extracted.paragraphs.length) {
       let paras = extracted.paragraphs;
       if (foreign && speechLang === 'tr') {
-        showAudioBar(`Tam metin Türkçeye çevriliyor...`, true);
-        const trParas = await translateLiveOnDemand(paras, article.lang || 'en');
-        if (trParas && trParas.length) paras = trParas;
+        if (state.activeArticle && state.activeArticle.id === article.id && state.readerFullParasTr) {
+          paras = state.readerFullParasTr;
+        } else {
+          showAudioBar(`Tam metin Türkçeye çevriliyor...`, true);
+          const trParas = await translateLiveOnDemand(paras, article.lang || 'en');
+          if (state.speechOpSeq !== opSeq) return;
+          if (trParas && trParas.length) paras = trParas;
+        }
       }
       body = paras.join('\n\n');
       if (state.activeArticle && state.activeArticle.id === article.id) {
@@ -738,6 +1015,8 @@ async function speakArticle(article, opts = {}) {
       }
     }
   }
+
+  if (state.speechOpSeq !== opSeq) return;
 
   if (!body) {
     body =
@@ -1812,7 +2091,7 @@ function applyFeedPayload(payload, prevIds = null, opts = {}) {
   state.topDirectory = payload.topDirectory || [];
   state.sources = payload.sources || [];
   state.sourceStatus = payload.sourceStatus || [];
-  state.items = payload.items || [];
+  state.items = sanitizeTopItems(payload.items || [], state.sources);
   state.generatedAt = payload.generatedAt || '';
   state.lastFetchAtMs = Date.now();
 
@@ -1933,7 +2212,7 @@ async function loadFeeds(forceRefresh = false, opts = {}) {
   state.topDirectory = payload.topDirectory || [];
   state.sources = payload.sources || [];
   state.sourceStatus = payload.sourceStatus || [];
-  state.items = payload.items || [];
+  state.items = sanitizeTopItems(payload.items || [], state.sources);
   state.generatedAt = payload.generatedAt || '';
   state.lastFetchAtMs = Date.now();
 
@@ -1989,7 +2268,10 @@ function mergeWebLiveCacheIntoPayload(payload) {
       byId.set(liveIt.id, liveIt);
     }
   }
-  const merged = Array.from(byId.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  const merged = sanitizeTopItems(
+    Array.from(byId.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)),
+    payload.sources || []
+  );
   return {
     ...payload,
     generatedAt: cached.generatedAt || payload.generatedAt,
@@ -2136,7 +2418,14 @@ async function parseResmiGazeteInBrowser(htmlText, src) {
 }
 
 async function fetchOneFeedInBrowser(src) {
-  const candidates = [src.url, ...(Array.isArray(src.fallbackUrls) ? src.fallbackUrls : [])].filter(Boolean);
+  if (src.tab === 'top') {
+    if (src.source_verified === false) return [];
+    const rawUrl = String(src.url || '').trim();
+    if (!rawUrl || rawUrl.includes('news.google.com') || rawUrl.includes('bing.com')) return [];
+  }
+  const candidates = [src.url, ...(Array.isArray(src.fallbackUrls) ? src.fallbackUrls : [])].filter(
+    (u) => Boolean(u) && !(src.tab === 'top' && (u.includes('news.google.com') || u.includes('bing.com')))
+  );
   for (const targetUrl of candidates) {
     if (targetUrl.includes('resmigazete.gov.tr') && !WEB_RSS_PROXY) continue;
     const fetchUrl = WEB_RSS_PROXY
@@ -2150,10 +2439,18 @@ async function fetchOneFeedInBrowser(src) {
         const res = await fetch(fetchUrl, { signal: ctrl.signal, cache: 'no-store' });
         if (!res.ok) continue;
         const body = await res.text();
-        const items =
+        let items =
           targetUrl.includes('resmigazete.gov.tr') && /<html/i.test(body.slice(0, 1000))
             ? await parseResmiGazeteInBrowser(body, src)
             : await parseRssXmlInBrowser(body, src);
+        if (src.tab === 'top') {
+          items = items
+            .map((it) => {
+              const b = detectPlatformBadge(it);
+              return { ...it, platform: b?.key || 'web', platformLabel: b?.label || 'Resmî Web' };
+            })
+            .filter((it) => isOfficialTopItemClient(it));
+        }
         if (items.length) return items;
       } catch {
         // retry once on transient network error
@@ -2855,9 +3152,33 @@ function renderFeed() {
 
   if (!items.length) {
     loadMoreWrap.classList.add('hidden');
-    region.innerHTML = state.bookmarkMode
-      ? `<div class="empty-state"><h2>Henüz saklanmış küpür yok</h2><p>Haber kartlarındaki yer imi simgesine dokunarak yazıları daha sonra okumak üzere saklayabilirsiniz.</p></div>`
-      : `<div class="empty-state"><h2>Bu filtreyle eşleşen haber bulunamadı</h2><p>Farklı bir kaynak seçebilir, aramayı temizleyebilir veya Kaynaklar panelinden yeni akış ekleyebilirsiniz.</p></div>`;
+    if (state.bookmarkMode) {
+      region.innerHTML = `<div class="empty-state"><h2>Henüz saklanmış küpür yok</h2><p>Haber kartlarındaki yer imi simgesine dokunarak yazıları daha sonra okumak üzere saklayabilirsiniz.</p></div>`;
+    } else if (state.activeTab === 'top' && !state.searchQuery.trim()) {
+      const selectedDir = state.selectedSourceId
+        ? state.topDirectory.find((d) => d.id === state.selectedSourceId)
+        : null;
+      const socialLinks = (selectedDir?.socials || [])
+        .map(
+          (s) =>
+            `<a class="ext-pill" href="${escapeHtml(safeHttpUrl(s.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.label)} ↗</a>`
+        )
+        .join('');
+      region.innerHTML = `
+        <div class="top-official-empty">
+          <div class="top-official-empty-kicker mono">DOĞRULANMIŞ RESMÎ KANALLAR</div>
+          <h2>${escapeHtml(selectedDir ? `${selectedDir.name} — Henüz yeni paylaşım yok` : 'TÖP & Alanlar akışında henüz yeni paylaşım yok')}</h2>
+          <p>${
+            selectedDir
+              ? 'Bu sekmede yalnızca alanın doğrulanmış resmî dijital kanallarından gelen paylaşımlar gösterilir; üçüncü parti haber sitelerinden otomatik doldurma yapılmaz. Güncel duyurular için resmî hesapları doğrudan ziyaret edebilirsiniz.'
+              : 'TÖP & Alanlar sekmesi yalnızca doğrulanmış resmî web, YouTube ve sosyal medya kanallarını listeler.'
+          }</p>
+          ${socialLinks ? `<div class="top-official-empty-links">${socialLinks}</div>` : ''}
+        </div>
+      `;
+    } else {
+      region.innerHTML = `<div class="empty-state"><h2>Bu filtreyle eşleşen haber bulunamadı</h2><p>Farklı bir kaynak seçebilir, aramayı temizleyebilir veya Kaynaklar panelinden yeni akış ekleyebilirsiniz.</p></div>`;
+    }
     return;
   }
 
@@ -3041,6 +3362,7 @@ function renderFrontPage(lead, railItems) {
             <div class="rail-top-meta">
               <span class="rail-index">0${idx + 2}</span>
               <span class="source-label">${escapeHtml(item.sourceName)}</span>
+              ${renderPlatformBadge(item)}
               ${rel ? `<span>·</span><span class="card-time">${escapeHtml(rel)}</span>` : ''}
               ${trOn ? '<span class="tr-badge">TR</span>' : ''}
             </div>
@@ -3072,6 +3394,7 @@ function renderFrontPage(lead, railItems) {
           <div class="card-meta-left">
             <span class="rail-index">01 · MANŞET</span>
             ${!leadImg ? `<span class="source-label">${escapeHtml(lead.sourceName)}</span>` : ''}
+            ${renderPlatformBadge(lead)}
             ${leadTr ? '<span class="tr-badge">TR Çeviri</span>' : ''}
           </div>
           <div class="card-foot-actions">
@@ -3120,6 +3443,7 @@ function renderGridCard(item) {
         <div class="card-meta-row">
           <div class="card-meta-left">
             ${!hasImg ? `<span class="source-label">${escapeHtml(item.sourceName)}</span>${rel ? `<span>·</span><span class="card-time">${escapeHtml(rel)}</span>` : ''}` : `<span class="tag-pill">${escapeHtml(item.sourceTag || '')}</span>`}
+            ${renderPlatformBadge(item)}
             ${trOn ? '<span class="tr-badge">TR Çeviri</span>' : (isForeign(item) ? '<span class="mono" style="font-size:10.5px;">EN</span>' : '')}
           </div>
           <div class="card-foot-actions">
@@ -3159,6 +3483,7 @@ function renderListRow(item) {
         <div class="card-meta-row">
           <div class="card-meta-left">
             <span class="source-label">${escapeHtml(item.sourceName)}</span>
+            ${renderPlatformBadge(item)}
             ${rel ? `<span>·</span><span class="card-time">${escapeHtml(rel)}</span>` : ''}
             ${item.sourceTag ? `<span>·</span><span>${escapeHtml(item.sourceTag)}</span>` : ''}
             ${trOn ? '<span class="tr-badge">TR Çeviri</span>' : ''}
@@ -3187,9 +3512,122 @@ function renderSkeleton() {
   `;
 }
 
+function renderReaderRecoveryBar(data, loading = false) {
+  const bar = $('reader-recovery-bar');
+  const badge = $('reader-recovery-badge');
+  const statusEl = $('reader-recovery-status');
+  const dateEl = $('reader-recovery-date');
+  const archLink = $('reader-archive-link');
+  if (!bar || !badge || !statusEl || !dateEl || !archLink) return;
+
+  if (loading) {
+    bar.className = 'reader-recovery-bar';
+    badge.className = 'recovery-pill';
+    badge.textContent = 'Kaynak ve arşiv kontrol ediliyor...';
+    statusEl.classList.add('hidden');
+    dateEl.classList.add('hidden');
+    archLink.classList.add('hidden');
+    return;
+  }
+
+  if (!data || !data.sourceType) {
+    bar.classList.add('hidden');
+    return;
+  }
+
+  const stType = String(data.sourceType || 'original');
+  bar.className = `reader-recovery-bar is-${stType}`;
+  badge.className = `recovery-pill is-${stType}`;
+  badge.textContent = data.sourceLabel || 'Orijinal Kaynak';
+
+  const statusParts = [];
+  if (data.status === 'full') statusParts.push('Tam Metin');
+  else if (data.status === 'partial') statusParts.push('Kısmi İçerik');
+  else if (data.status === 'unavailable') statusParts.push('Metin Alınamadı');
+  if (data.fromCache) statusParts.push('Önbellek');
+  if (statusParts.length) {
+    statusEl.textContent = statusParts.join(' · ');
+    statusEl.classList.remove('hidden');
+  } else {
+    statusEl.classList.add('hidden');
+  }
+
+  const archDate = formatArchiveDate(data.archivedAt);
+  if (archDate) {
+    dateEl.textContent = `Arşiv: ${archDate}`;
+    dateEl.classList.remove('hidden');
+  } else {
+    dateEl.classList.add('hidden');
+  }
+
+  if (data.archiveUrl && /^https?:\/\//i.test(data.archiveUrl)) {
+    archLink.href = safeHttpUrl(data.archiveUrl);
+    archLink.classList.remove('hidden');
+  } else {
+    archLink.classList.add('hidden');
+  }
+}
+
+async function applyRecoveryResultToReader(art, data, opSeq) {
+  if (state.readerOpSeq !== opSeq || !state.activeArticle || state.activeArticle.id !== art.id) {
+    return;
+  }
+  const btn = $('btn-fetch-full');
+  if (!data) {
+    renderReaderRecoveryBar(null, false);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Tam Metni Okuma Modunda Getir';
+    }
+    return;
+  }
+
+  state.readerRecovery = data;
+  renderReaderRecoveryBar(data, false);
+
+  if (Array.isArray(data.paragraphs) && data.paragraphs.length) {
+    state.readerFullParasOrig = data.paragraphs;
+    if (data.image && $('reader-figure').classList.contains('hidden')) {
+      $('reader-image').src = data.image;
+      $('reader-figure').classList.remove('hidden');
+    }
+    if (state.readerLang === 'tr' && isForeign(art)) {
+      if (btn) btn.textContent = 'Tam metin Türkçeye çevriliyor...';
+      const trParas = await translateLiveOnDemand(data.paragraphs, art.lang || 'en');
+      if (state.readerOpSeq !== opSeq || !state.activeArticle || state.activeArticle.id !== art.id) {
+        return;
+      }
+      if (trParas) state.readerFullParasTr = trParas.map((p) => decodeHtmlEntities(p));
+    }
+    renderReaderContent();
+    if (data.status === 'full') {
+      btn?.classList.add('hidden');
+    } else if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Arşivden Tekrar Dene';
+      btn.classList.remove('hidden');
+    }
+  } else if (btn) {
+    btn.disabled = false;
+    btn.textContent =
+      data.status === 'unavailable'
+        ? 'Erişim Sağlanamadı — Orijinal Siteden Açın'
+        : 'Tam Metni Okuma Modunda Getir';
+  }
+}
+
+async function autoRecoverInReader(art, opSeq) {
+  renderReaderRecoveryBar(null, true);
+  const data = await loadFullArticleParagraphs(art);
+  await applyRecoveryResultToReader(art, data, opSeq);
+}
+
 /* ==================== READER SHEET ==================== */
 function openReader(article) {
+  state.readerOpSeq += 1;
+  const opSeq = state.readerOpSeq;
   state.activeArticle = article;
+  state.readerRecovery = null;
   state.readerFullParasOrig = null;
   state.readerFullParasTr = null;
   state.readerSummaryText = '';
@@ -3209,6 +3647,7 @@ function openReader(article) {
   $('reader-summary-box').classList.add('hidden');
   $('btn-reader-summarize').disabled = false;
   $('btn-reader-summarize').querySelector('span').textContent = 'Yapay Zekâ Özeti';
+  renderReaderRecoveryBar(null, false);
 
   const byline = $('reader-byline');
   if (article.author && article.author.toLowerCase() !== (article.sourceName || '').toLowerCase()) {
@@ -3220,7 +3659,9 @@ function openReader(article) {
 
   const tagsEl = $('reader-tags');
   const tags = [article.sourceTag, ...(article.categories || [])].filter(Boolean).slice(0, 4);
-  tagsEl.innerHTML = tags.map((t) => `<span class="reader-tag">${escapeHtml(t)}</span>`).join('');
+  tagsEl.innerHTML =
+    renderPlatformBadge(article) +
+    tags.map((t) => `<span class="reader-tag">${escapeHtml(t)}</span>`).join('');
 
   const fig = $('reader-figure');
   const img = $('reader-image');
@@ -3245,9 +3686,9 @@ function openReader(article) {
   $('reader-original-link').href = safeHttpUrl(article.link);
 
   const fullBtn = $('btn-fetch-full');
-  const canExtract = state.mode === 'local' || state.mode === 'android';
-  const isGoogleRedirect = article.link.includes('news.google.com') || article.link.includes('youtube.com');
-  fullBtn.classList.toggle('hidden', !canExtract || isGoogleRedirect);
+  const canExtract = state.mode === 'local' || state.mode === 'android' || (state.mode === 'static' && Boolean(WEB_RSS_PROXY));
+  const isUnsupportedUrl = article.link.includes('news.google.com') || article.link.includes('youtube.com');
+  fullBtn.classList.toggle('hidden', !canExtract || isUnsupportedUrl);
   fullBtn.disabled = false;
   fullBtn.textContent = 'Tam Metni Okuma Modunda Getir';
 
@@ -3257,6 +3698,12 @@ function openReader(article) {
   $('reader-scroll').scrollTop = 0;
   $('reader-overlay').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
+
+  if (Array.isArray(article._savedParagraphs) && article._savedParagraphs.length) {
+    loadFullArticleParagraphs(article).then((d) => applyRecoveryResultToReader(article, d, opSeq));
+  } else if (canExtract && !isUnsupportedUrl && (article.tab === 'dunya' || article._extractCache)) {
+    autoRecoverInReader(article, opSeq);
+  }
 }
 
 function syncReaderQueueBtn() {
@@ -3366,33 +3813,24 @@ function syncReaderBookmarkBtn() {
 async function fetchFullArticleInReader() {
   const art = state.activeArticle;
   if (!art) return;
+  const opSeq = state.readerOpSeq;
   const btn = $('btn-fetch-full');
   btn.disabled = true;
-  btn.textContent = 'Metin getiriliyor...';
+  btn.textContent = 'Kaynak ve arşiv taranıyor...';
+  renderReaderRecoveryBar(null, true);
   try {
-    const data = await loadFullArticleParagraphs(art);
-    if (data && data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length) {
-      state.readerFullParasOrig = data.paragraphs;
-      if (data.image && $('reader-figure').classList.contains('hidden')) {
-        $('reader-image').src = data.image;
-        $('reader-figure').classList.remove('hidden');
-      }
-      if (state.readerLang === 'tr' && isForeign(art)) {
-        btn.textContent = 'Tam metin Türkçeye çevriliyor...';
-        const trParas = await translateLiveOnDemand(data.paragraphs, art.lang || 'en');
-        if (trParas) state.readerFullParasTr = trParas;
-      }
-      renderReaderContent();
-      btn.classList.add('hidden');
-    } else {
-      btn.textContent = 'Tam metin çıkarılamadı — Orijinal siteden açın';
-    }
+    const forceRetry = Boolean(state.readerRecovery && state.readerRecovery.status !== 'full');
+    const data = await loadFullArticleParagraphs(art, { force: forceRetry });
+    await applyRecoveryResultToReader(art, data, opSeq);
   } catch {
+    renderReaderRecoveryBar(null, false);
+    btn.disabled = false;
     btn.textContent = 'Bağlantı hatası — Orijinal siteden açın';
   }
 }
 
 function closeOverlays() {
+  state.readerOpSeq += 1;
   $('reader-overlay').classList.add('hidden');
   $('sources-overlay').classList.add('hidden');
   $('briefing-overlay').classList.add('hidden');
@@ -3405,7 +3843,22 @@ function toggleBookmark(article) {
     delete state.bookmarks[article.id];
     showToast('Küpürlerimden çıkarıldı');
   } else {
-    state.bookmarks[article.id] = { ...article, savedAt: Date.now() };
+    const saved = { ...article, savedAt: Date.now() };
+    delete saved._extractCache;
+    delete saved._extractPromise;
+    if (
+      state.activeArticle &&
+      state.activeArticle.id === article.id &&
+      Array.isArray(state.readerFullParasOrig) &&
+      state.readerFullParasOrig.length
+    ) {
+      saved._savedParagraphs = state.readerFullParasOrig.slice(0, 45);
+      saved._savedSourceType = state.readerRecovery?.sourceType || 'original';
+      saved._savedSourceLabel = state.readerRecovery?.sourceLabel || 'Orijinal Kaynak';
+      saved._savedArchivedAt = state.readerRecovery?.archivedAt || '';
+      saved._savedArchiveUrl = state.readerRecovery?.archiveUrl || '';
+    }
+    state.bookmarks[article.id] = saved;
     showToast('Küpürlerime kaydedildi');
   }
   saveJsonStorage(STORAGE.bookmarks, state.bookmarks);
