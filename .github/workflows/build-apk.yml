@@ -26,6 +26,17 @@ jobs:
           python build_static.py || true
           python android-app/sync_web_assets.py
 
+      - name: Opsiyonel Firebase google-services.json yukle
+        if: ${{ secrets.GOOGLE_SERVICES_JSON_B64 != '' }}
+        run: |
+          echo "${{ secrets.GOOGLE_SERVICES_JSON_B64 }}" | base64 -d > android-app/app/google-services.json
+
+      - name: Opsiyonel Release Keystore hazirla
+        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/kupur-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/kupur-release.jks" >> "$GITHUB_ENV"
+
       - name: Java 17 kurulumu
         uses: actions/setup-java@v4
         with:
@@ -39,6 +50,10 @@ jobs:
 
       - name: KUPUR.apk derle
         working-directory: android-app
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle assembleRelease
 
       - name: KUPUR.apk dosyasini hazirla

@@ -12,8 +12,10 @@ import datetime
 import email.utils
 import hashlib
 import html
+import ipaddress
 import json
 import re
+import socket
 import ssl
 import threading
 import urllib.error
@@ -38,13 +40,37 @@ DEFAULT_TIMEOUT = 12
 MAX_ITEMS_PER_SOURCE = 25
 
 
-def _make_ssl_context(verify: bool = True) -> ssl.SSLContext:
-    if verify:
-        return ssl.create_default_context()
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    return ctx
+def _make_ssl_context() -> ssl.SSLContext:
+    return ssl.create_default_context()
+
+
+def is_safe_public_url(url: str) -> bool:
+    """Validate that URL uses http(s) and does not resolve to localhost/private/link-local IPs (SSRF guard)."""
+    try:
+        parsed = urllib.parse.urlsplit(str(url or "").strip())
+    except Exception:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified)
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme.lower() == "https" else 80), type=socket.SOCK_STREAM)
+        if not infos:
+            return False
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+                return False
+        return True
+    except Exception:
+        return False
 
 
 def fetch_url(
@@ -53,7 +79,9 @@ def fetch_url(
     max_bytes: int = 5 * 1024 * 1024,
     extra_headers: dict[str, str] | None = None,
 ) -> tuple[bytes, str, str]:
-    """Fetch URL bytes, returning (body, content_type, final_url)."""
+    """Fetch URL bytes with strict TLS verification and SSRF protection, returning (body, content_type, final_url)."""
+    if not is_safe_public_url(url):
+        raise ValueError("Güvenli olmayan veya iç ağ adresi engellendi")
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": (
@@ -65,18 +93,13 @@ def fetch_url(
     if extra_headers:
         headers.update(extra_headers)
     req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout, context=_make_ssl_context(True)) as resp:
-            data = resp.read(max_bytes)
-            ctype = resp.headers.get("Content-Type", "")
-            return data, ctype, resp.geturl()
-    except (ssl.SSLError, urllib.error.URLError) as exc:
-        if isinstance(exc, urllib.error.URLError) and not isinstance(exc.reason, ssl.SSLError):
-            raise
-        with urllib.request.urlopen(req, timeout=timeout, context=_make_ssl_context(False)) as resp:
-            data = resp.read(max_bytes)
-            ctype = resp.headers.get("Content-Type", "")
-            return data, ctype, resp.geturl()
+    with urllib.request.urlopen(req, timeout=timeout, context=_make_ssl_context()) as resp:
+        final_url = resp.geturl()
+        if final_url != url and not is_safe_public_url(final_url):
+            raise ValueError("Yönlendirilen hedef adres güvenlik politikasınca engellendi")
+        data = resp.read(max_bytes)
+        ctype = resp.headers.get("Content-Type", "")
+        return data, ctype, final_url
 
 
 def decode_bytes(raw: bytes, content_type: str = "") -> str:

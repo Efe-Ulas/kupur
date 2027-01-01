@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#F4F0E6" id="meta-theme-color" />
   <meta name="description" content="KÜPÜR — Sol/sosyalist mecra, Türkiye, Dünya ve TÖP & Alanlar için fotoğraflı, Türkçe çevirili ve sesli özet destekli medya takip uygulaması." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" rel="stylesheet" /></noscript>
-  <link rel="stylesheet" href="./css/app.css?v=14" />
+  <link rel="stylesheet" href="./css/app.css?v=15" />
 </head>
 <body>
   <div class="paper-grain" aria-hidden="true"></div>
@@ -29,7 +29,7 @@
             <span class="live-dot" aria-hidden="true"></span>
             <span class="edition-label">GÜNÜN KÜPÜR MASASI</span>
             <span class="edition-sep" aria-hidden="true">/</span>
-            <span class="edition-sources mono" id="edition-sources-count">40 KAYNAK</span>
+            <span class="edition-sources mono" id="edition-sources-count">87 KAYNAK</span>
           </div>
           <div class="edition-right">
             <span class="masthead-date mono" id="masthead-date"></span>
@@ -108,6 +108,12 @@
             <button type="button" class="update-cta-btn" id="btn-update-now">Güncelle</button>
             <button type="button" class="update-dismiss-btn" id="btn-update-dismiss" aria-label="Kapat">×</button>
           </div>
+        </div>
+      </div>
+      <!-- Offline Status Banner -->
+      <div class="offline-banner hidden" id="offline-banner" role="status" aria-live="polite">
+        <div class="container offline-banner-inner">
+          <span>Çevrimdışı mod — son önbelleğe alınan haberler gösteriliyor.</span>
         </div>
       </div>
     </header>
@@ -196,7 +202,7 @@
         <div class="colophon-left">
           <span class="colophon-brand">KÜPÜR</span>
           <span class="colophon-sep" aria-hidden="true">·</span>
-          <span class="mono" id="colophon-version">v1.8.0</span>
+          <span class="mono" id="colophon-version">v1.9.0</span>
           <span class="colophon-sep" aria-hidden="true">·</span>
           <button type="button" class="text-btn colophon-about-btn" id="btn-open-about">Hakkında</button>
         </div>
@@ -459,7 +465,7 @@
         <section class="about-box" id="about-box" aria-label="Uygulama Hakkında">
           <div class="about-head">
             <span class="mono about-kicker">HAKKINDA</span>
-            <span class="mono about-version-pill" id="about-version">v1.8.0</span>
+            <span class="mono about-version-pill" id="about-version">v1.9.0</span>
           </div>
           <div class="about-app-title">KÜPÜR — Bağımsız Medya Masası</div>
           <div class="about-meta-grid">
@@ -525,7 +531,38 @@
           <div class="alert-master-actions">
             <button type="button" class="outline-btn btn-sm" id="btn-topics-all">Tümünü Seç</button>
             <button type="button" class="outline-btn btn-sm" id="btn-topics-none">Tümünü Temizle</button>
-            <button type="button" class="text-btn" id="btn-alert-test">Test Bildirimi</button>
+            <button type="button" class="text-btn" id="btn-alert-test">Hızlı Test</button>
+            <button type="button" class="outline-btn btn-sm" id="btn-alert-bg-test">5 sn Arka Plan Testi</button>
+          </div>
+        </div>
+
+        <!-- Background Notification Diagnostics -->
+        <div class="alert-diag-box" id="alert-diag-box">
+          <div class="alert-diag-head">
+            <span class="mono summary-kicker">ARKA PLAN BİLDİRİM DURUMU</span>
+            <span class="alert-diag-pill" id="alert-diag-badge">Kontrol ediliyor</span>
+          </div>
+          <div class="alert-diag-grid">
+            <div class="alert-diag-row">
+              <span>Sistem Bildirim İzni</span>
+              <strong id="diag-perm">—</strong>
+            </div>
+            <div class="alert-diag-row">
+              <span>Arka Plan Kanalı</span>
+              <strong id="diag-channel">—</strong>
+            </div>
+            <div class="alert-diag-row hidden" id="diag-battery-row">
+              <span>Pil Optimizasyonu</span>
+              <strong id="diag-battery">—</strong>
+            </div>
+            <div class="alert-diag-row">
+              <span>Son Arka Plan Tarama</span>
+              <strong class="mono" id="diag-last-sync">—</strong>
+            </div>
+          </div>
+          <div class="alert-diag-actions">
+            <button type="button" class="outline-btn btn-sm hidden" id="btn-open-notif-settings">Bildirim Ayarlarını Aç</button>
+            <button type="button" class="outline-btn btn-sm hidden" id="btn-ignore-battery">Pil Kısıtlamasını Kaldır</button>
           </div>
         </div>
 
@@ -559,6 +596,6 @@
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=19"></script>
+  <script type="module" src="./js/app.js?v=20"></script>
 </body>
 </html>

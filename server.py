@@ -35,6 +35,7 @@ from fetcher import (
     extract_article_text,
     fetch_all_sources,
     fetch_source,
+    is_safe_public_url,
     load_sources_config,
     translate_texts_to_tr,
 )
@@ -55,7 +56,7 @@ PUBLIC_DIR = ROOT / "public"
 SOURCES_PATH = ROOT / "sources.json"
 CACHE_PATH = PUBLIC_DIR / "data" / "feeds.json"
 ALERTS_PREFS_PATH = ROOT / ".alert_prefs.json"
-APP_VERSION = "1.8.0"
+APP_VERSION = "1.9.0"
 GITHUB_REPO = "Efe-Ulas/kupur"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_MAIN_ZIP_URL = f"https://github.com/{GITHUB_REPO}/archive/refs/heads/main.zip"
@@ -296,6 +297,7 @@ def _notify_background_matches(prev_ids: set[str], new_items: list[dict[str, Any
             return
         topics = prefs.get("topics") or []
         custom_kws = [str(k).strip() for k in (prefs.get("customKeywords") or []) if len(str(k).strip()) >= 2]
+        disabled_sources = {str(s) for s in (prefs.get("disabledSources") or []) if s}
         if not topics and not custom_kws:
             return
 
@@ -303,6 +305,8 @@ def _notify_background_matches(prev_ids: set[str], new_items: list[dict[str, Any
         for it in new_items:
             iid = it.get("id")
             if not iid or iid in prev_ids:
+                continue
+            if it.get("sourceId") in disabled_sources:
                 continue
             hay = " ".join(
                 str(it.get(k) or "") for k in ("title", "titleTr", "summary", "summaryTr", "sourceName")
@@ -464,6 +468,16 @@ class BultenHandler(BaseHTTPRequestHandler):
         if "/api/" in msg or " 404 " in msg or " 500 " in msg:
             print(f"[http] {self.address_string()} {msg}")
 
+    def _is_local_client(self) -> bool:
+        ip = str(self.client_address[0] or "")
+        return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def _require_local(self) -> bool:
+        if not self._is_local_client():
+            self._send_json({"ok": False, "error": "Bu işlem yalnızca yerel cihazdan yapılabilir"}, status=HTTPStatus.FORBIDDEN)
+            return False
+        return True
+
     def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -565,9 +579,11 @@ class BultenHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/article":
+            if not self._require_local():
+                return
             url = qs.get("url", [""])[0].strip()
-            if not url.startswith(("http://", "https://")):
-                self._send_json({"ok": False, "error": "Geçersiz URL"}, status=HTTPStatus.BAD_REQUEST)
+            if not is_safe_public_url(url):
+                self._send_json({"ok": False, "error": "Geçersiz veya izin verilmeyen URL"}, status=HTTPStatus.BAD_REQUEST)
                 return
             try:
                 result = extract_article_text(url)
@@ -583,11 +599,13 @@ class BultenHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         if path == "/api/discover":
+            if not self._require_local():
+                return
             try:
                 body = self._read_json_body()
                 url = str(body.get("url", "")).strip()
-                if not url:
-                    self._send_json({"ok": False, "error": "URL boş olamaz"}, status=HTTPStatus.BAD_REQUEST)
+                if not url or not is_safe_public_url(url):
+                    self._send_json({"ok": False, "error": "Geçersiz veya izin verilmeyen URL"}, status=HTTPStatus.BAD_REQUEST)
                     return
                 res = discover_feed_url(url)
                 self._send_json(res)
@@ -596,6 +614,8 @@ class BultenHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/custom-feed":
+            if not self._require_local():
+                return
             try:
                 body = self._read_json_body()
                 src = {
@@ -609,8 +629,8 @@ class BultenHandler(BaseHTTPRequestHandler):
                     "tag": "Özel Kaynak",
                     "enabled": True,
                 }
-                if not src["url"].startswith(("http://", "https://")):
-                    self._send_json({"ok": False, "error": "Geçersiz RSS adresi"}, status=HTTPStatus.BAD_REQUEST)
+                if not is_safe_public_url(src["url"]):
+                    self._send_json({"ok": False, "error": "Geçersiz veya izin verilmeyen RSS adresi"}, status=HTTPStatus.BAD_REQUEST)
                     return
                 items, st = fetch_source(src)
                 if items:
@@ -699,6 +719,8 @@ class BultenHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/ai/settings":
+            if not self._require_local():
+                return
             try:
                 body = self._read_json_body()
                 status_obj = save_ai_settings(body)
@@ -708,6 +730,8 @@ class BultenHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/alerts/prefs":
+            if not self._require_local():
+                return
             try:
                 body = self._read_json_body()
                 tmp = ALERTS_PREFS_PATH.with_suffix(".tmp")
@@ -719,6 +743,8 @@ class BultenHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/notify":
+            if not self._require_local():
+                return
             try:
                 body = self._read_json_body()
                 title = str(body.get("title") or "KÜPÜR").strip()
@@ -731,6 +757,8 @@ class BultenHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/update/apply":
+            if not self._require_local():
+                return
             try:
                 res = apply_windows_self_update()
                 self._send_json(res)
@@ -739,6 +767,8 @@ class BultenHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/background/autostart":
+            if not self._require_local():
+                return
             try:
                 body = self._read_json_body()
                 enabled = bool(body.get("enabled", True))
@@ -819,7 +849,7 @@ class BultenHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Bulten Medya Takip Sunucusu")
-    parser.add_argument("--host", default="0.0.0.0", help="Dinlenecek adres (varsayilan: 0.0.0.0)")
+    parser.add_argument("--host", default="127.0.0.1", help="Dinlenecek adres (varsayilan: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="Port (varsayilan: 8765)")
     parser.add_argument("--no-prefetch", action="store_true", help="Baslangicta arka plan guncellemesini atla")
     args = parser.parse_args()

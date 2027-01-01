@@ -2806,3 +2806,96 @@ body.has-audio-bar .drawer-body {
   align-items: center;
   justify-content: center;
 }
+
+/* ==================== OFFLINE BANNER & ALERT DIAGNOSTICS ==================== */
+.offline-banner {
+  border-top: 1px solid var(--rule);
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.offline-banner-inner {
+  min-height: 34px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.alert-diag-box {
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.alert-diag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.alert-diag-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  color: var(--ink-2);
+}
+
+.alert-diag-pill.ok {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.alert-diag-pill.warn {
+  border-color: #b45309;
+  color: #b45309;
+}
+
+.alert-diag-pill.err {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.alert-diag-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.alert-diag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.alert-diag-row strong {
+  color: var(--ink);
+  font-weight: 500;
+  text-align: right;
+}
+
+.alert-diag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.alert-diag-actions:empty {
+  display: none;
+}

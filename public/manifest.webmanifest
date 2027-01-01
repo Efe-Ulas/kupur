@@ -1,7 +1,7 @@
 {
   "name": "KÜPÜR — Bağımsız Medya Takip",
   "short_name": "KÜPÜR",
-  "description": "Sol/sosyalist mecra, Türkiye, Dünya ve TÖP & Alanlar haber akışı — fotoğraf destekli ve Türkçe çevirili.",
+  "description": "Sol/sosyalist mecra, Türkiye, Yerel Basın, Dünya ve TÖP & Alanlar haber akışı — fotoğraf destekli, Türkçe çevirili ve sesli özetli.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -14,13 +14,25 @@
       "src": "./icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "./icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "./icons/icon.svg",

@@ -48,11 +48,20 @@ class _DesktopApi:
             webbrowser.open(url)
 
 
+def _acquire_desktop_mutex() -> object | None:
+    try:
+        import ctypes
+        return ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\KupurDesktopWindowActive_v1")
+    except Exception:
+        return None
+
+
 def main() -> None:
+    desktop_mutex = _acquire_desktop_mutex()
     port = _pick_free_port(8765)
 
-    # Start HTTP server FIRST so WebView2 renders cached feeds immediately (<1s) with zero GIL contention
-    httpd = ThreadingHTTPServer(("0.0.0.0", port), BultenHandler)
+    # Start HTTP server bound strictly to 127.0.0.1 so LAN devices cannot reach local control endpoints
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), BultenHandler)
     srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     srv_thread.start()
 
@@ -103,6 +112,12 @@ def main() -> None:
             httpd.server_close()
         except Exception:
             pass
+        if desktop_mutex:
+            try:
+                import ctypes
+                ctypes.windll.kernel32.CloseHandle(desktop_mutex)
+            except Exception:
+                pass
         # Keep lightweight background sync & notification agent alive after window closes
         if get_windows_autostart():
             ensure_bg_agent_running()

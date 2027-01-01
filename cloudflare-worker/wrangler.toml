@@ -1,0 +1,18 @@
+name = "kupur-rss-proxy"
+main = "rss-proxy.js"
+compatibility_date = "2026-12-31"
+
+[triggers]
+# Her 5 dakikada 28 kaynak tarar -> 15 dakikada tum 87 kaynak tamamlanir (ucretsiz plan 50 subrequest limitine tam uyumlu)
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+# Cloudflare Dashboard -> Workers & Pages -> KV uzerinden "KUPUR_PUSH_KV" olusturup ID'sini asagiya girin
+# [[kv_namespaces]]
+# binding = "KUPUR_PUSH_KV"
+# id = "BURAYA_KV_NAMESPACE_ID"

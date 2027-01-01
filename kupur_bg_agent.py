@@ -76,7 +76,24 @@ def _load_cached_ids() -> set[str]:
     return set()
 
 
+def _is_desktop_window_active() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        SYNCHRONIZE = 0x00100000
+        handle = ctypes.windll.kernel32.OpenMutexW(SYNCHRONIZE, False, "Local\\KupurDesktopWindowActive_v1")
+        if handle:
+            ctypes.windll.kernel32.CloseHandle(handle)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _refresh_once() -> None:
+    if _is_desktop_window_active():
+        return
     prev_ids = _load_cached_ids()
     cfg = load_sources_config(SOURCES_PATH)
     data = fetch_all_sources(cfg, max_workers=14)
@@ -85,6 +102,11 @@ def _refresh_once() -> None:
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     tmp.replace(CACHE_PATH)
     _notify_background_matches(prev_ids, data.get("items", []))
+    st = _load_state()
+    st["lastFeedSyncAt"] = int(time.time())
+    st["lastFeedStatus"] = "ok"
+    st["lastFeedError"] = ""
+    _save_state(st)
 
 
 def _check_update_once() -> None:
@@ -116,8 +138,12 @@ def main() -> None:
         if now - last_feed >= FEED_INTERVAL_SEC:
             try:
                 _refresh_once()
-            except Exception:
-                pass
+            except Exception as exc:
+                st = _load_state()
+                st["lastFeedSyncAt"] = int(time.time())
+                st["lastFeedStatus"] = "error"
+                st["lastFeedError"] = str(exc)[:240]
+                _save_state(st)
             last_feed = time.time()
 
         if now - last_update >= UPDATE_INTERVAL_SEC:

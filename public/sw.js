@@ -1,9 +1,9 @@
-const CACHE_NAME = 'kupur-v20';
+const CACHE_NAME = 'kupur-v21';
 const APP_SHELL = [
   './',
   './index.html',
-  './css/app.css?v=14',
-  './js/app.js?v=19',
+  './css/app.css?v=15',
+  './js/app.js?v=20',
   './data/stock_photos.json',
   './data/topics.json',
   './manifest.webmanifest',
@@ -36,16 +36,17 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
 
   if (url.pathname.includes('/api/feeds') || url.pathname.endsWith('/data/feeds.json')) {
+    const cleanKey = new Request(`${url.origin}${url.pathname}`, { method: 'GET' });
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res && res.ok) {
             const clone = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+            caches.open(CACHE_NAME).then((c) => c.put(cleanKey, clone));
           }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(() => caches.match(cleanKey, { ignoreSearch: true }))
     );
     return;
   }
@@ -62,7 +63,72 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(() => caches.match(req, { ignoreSearch: true }))
     );
   }
+});
+
+/* ==================== WEB PUSH & NOTIFICATION CLICK ==================== */
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'KÜPÜR · Yeni Konu Haberi',
+    body: 'Seçtiğiniz konularda yeni bir haber yayınlandı.',
+    articleId: '',
+    topicLabel: '',
+    sourceName: 'KÜPÜR',
+    url: './',
+    timestamp: Math.floor(Date.now() / 1000),
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    } catch {
+      const txt = event.data.text();
+      if (txt) payload.body = txt;
+    }
+  }
+
+  const showPromise = self.registration.showNotification(payload.title || 'KÜPÜR', {
+    body: payload.body || '',
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: payload.articleId ? `kupur-${payload.articleId}` : 'kupur-topic-alert',
+    renotify: true,
+    data: payload,
+  });
+
+  const broadcastPromise = self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((clientList) => {
+      for (const client of clientList) {
+        client.postMessage({ type: 'KUPUR_PUSH_RECEIVED', payload });
+      }
+    })
+    .catch(() => {});
+
+  event.waitUntil(Promise.all([showPromise, broadcastPromise]));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const articleId = data.articleId || '';
+  const targetUrl = articleId
+    ? `./?article=${encodeURIComponent(articleId)}`
+    : './';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if (client.url.startsWith(self.location.origin)) {
+          client.focus();
+          client.postMessage({ type: 'KUPUR_OPEN_ARTICLE', articleId, url: data.url || '' });
+          return;
+        }
+      }
+      return self.clients.openWindow(targetUrl);
+    })
+  );
 });

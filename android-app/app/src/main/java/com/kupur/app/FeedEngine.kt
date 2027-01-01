@@ -3,6 +3,7 @@ package com.kupur.app
 import android.content.Context
 import android.os.Build
 import android.text.Html
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
@@ -74,8 +75,46 @@ class FeedEngine(private val context: Context) {
             tmp.writeText(fresh, Charsets.UTF_8)
             tmp.renameTo(cache)
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("KupurFeed", "refreshFromInternetAndCache failed: ${e.message}")
             false
+        }
+    }
+
+    /**
+     * Lightweight RSS-only scan designed for WorkManager background alerts (~3-5s):
+     * skips og:image HTML probing and Google Translate calls, respects disabled sources & cancellation.
+     */
+    fun fetchRssOnlyForAlerts(
+        disabledSources: Set<String> = emptySet(),
+        isStopped: () -> Boolean = { false }
+    ): List<JSONObject> {
+        val config = JSONObject(readAssetText("www/sources.json"))
+        val sources = config.getJSONArray("sources")
+        val pool = Executors.newFixedThreadPool(12)
+        return try {
+            val futures = mutableListOf<Future<List<JSONObject>>>()
+            for (i in 0 until sources.length()) {
+                if (isStopped()) break
+                val src = sources.getJSONObject(i)
+                val sid = src.optString("id")
+                if (disabledSources.contains(sid)) continue
+                futures.add(pool.submit<List<JSONObject>> {
+                    if (isStopped()) emptyList() else fetchSource(src).first
+                })
+            }
+            val collected = mutableListOf<JSONObject>()
+            for (fut in futures) {
+                if (isStopped()) break
+                try {
+                    collected.addAll(fut.get())
+                } catch (_: Exception) {
+                }
+            }
+            collected.sortByDescending { it.optDouble("timestamp", 0.0) }
+            collected
+        } finally {
+            pool.shutdownNow()
         }
     }
 
@@ -216,6 +255,7 @@ class FeedEngine(private val context: Context) {
         val config = JSONObject(readAssetText("www/sources.json"))
         val sources = config.getJSONArray("sources")
         val pool = Executors.newFixedThreadPool(16)
+        try {
         val futures = mutableListOf<Pair<JSONObject, Future<Pair<List<JSONObject>, JSONObject>>>>()
 
         for (i in 0 until sources.length()) {
@@ -324,8 +364,6 @@ class FeedEngine(private val context: Context) {
             }
         }
 
-        pool.shutdown()
-
         val itemsArr = JSONArray()
         for (it in allItems) itemsArr.put(it)
 
@@ -341,6 +379,9 @@ class FeedEngine(private val context: Context) {
             .put("sourceStatus", statusArr)
             .put("items", itemsArr)
             .toString()
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     private fun fetchSource(src: JSONObject): Pair<List<JSONObject>, JSONObject> {

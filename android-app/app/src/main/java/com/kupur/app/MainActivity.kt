@@ -2,9 +2,6 @@ package com.kupur.app
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,8 +9,11 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -24,18 +24,18 @@ import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONArray
-import java.io.ByteArrayOutputStream
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Base64
 import java.util.Locale
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
@@ -69,8 +69,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         feedEngine = FeedEngine(applicationContext)
         tts = TextToSpeech(this, this)
-        createNotificationChannel()
-        KupurSyncJobService.schedulePeriodicSync(applicationContext)
+        NotificationHelper.ensureChannels(applicationContext)
+        KupurSyncWorker.schedulePeriodicSync(applicationContext)
+        initFirebaseMessagingToken()
         pendingArticleIdFromNotif = intent?.getStringExtra("article_id")
 
         rootLayout = FrameLayout(this).apply {
@@ -103,7 +104,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             cacheMode = WebSettings.LOAD_DEFAULT
             mediaPlaybackRequiresUserGesture = false
             setSupportZoom(false)
@@ -140,7 +141,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 if (uri.host == "appassets.androidplatform.net") {
                     return false
                 }
-                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                val scheme = (uri.scheme ?: "").lowercase(Locale.US)
+                if (scheme == "http" || scheme == "https") {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    } catch (_: Exception) {
+                    }
+                }
                 return true
             }
         }
@@ -223,35 +230,58 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun openArticleInWebView(articleId: String) {
-        val safeId = articleId.replace("'", "").replace("\"", "")
+        val quotedId = JSONObject.quote(articleId)
         webView.postDelayed({
             webView.evaluateJavascript(
-                "window.__kupurOpenArticleById && window.__kupurOpenArticleById('$safeId');",
+                "window.__kupurOpenArticleById && window.__kupurOpenArticleById($quotedId);",
                 null
             )
         }, 450)
     }
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                NOTIF_CHANNEL_ID,
-                "Konu Bildirimleri",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Seçtiğiniz konularda yeni haber geldiğinde bildirim verir."
+    private fun initFirebaseMessagingToken() {
+        try {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                return
             }
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(channel)
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    KupurSyncJobService.NOTIF_CHANNEL_UPDATES,
-                    "Uygulama Güncellemeleri",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "Yeni KÜPÜR sürümü yayınlandığında haber verir."
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (!task.isSuccessful) return@addOnCompleteListener
+                val token = task.result ?: return@addOnCompleteListener
+                if (token.isBlank()) return@addOnCompleteListener
+                getSharedPreferences(NotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("fcm_token", token)
+                    .apply()
+                bgExecutor.execute {
+                    NotificationHelper.syncFcmSubscriptionToWorker(applicationContext, token)
                 }
-            )
+                val qToken = JSONObject.quote(token)
+                runOnUiThread {
+                    webView.evaluateJavascript(
+                        "window.__kupurOnFcmToken && window.__kupurOnFcmToken($qToken);",
+                        null
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Log.i("KupurFCM", "Firebase not configured yet; using WorkManager fallback (${e.message})")
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_POST_NOTIF) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            runOnUiThread {
+                webView.evaluateJavascript(
+                    "window.__kupurOnNotificationPermissionResult && window.__kupurOnNotificationPermissionResult(${if (granted) "true" else "false"});",
+                    null
+                )
+            }
         }
     }
 
@@ -381,9 +411,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         fun getAppVersion(): String {
             return try {
                 val pInfo = packageManager.getPackageInfo(packageName, 0)
-                pInfo.versionName ?: "1.7.0"
+                pInfo.versionName ?: "1.9.0"
             } catch (_: Exception) {
-                "1.7.0"
+                "1.9.0"
             }
         }
 
@@ -414,11 +444,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     )
                 }
             }
-        }
-
-        @JavascriptInterface
-        fun getFeedsJson(forceRefresh: Boolean): String {
-            return feedEngine.getFeeds(forceRefresh)
         }
 
         @JavascriptInterface
@@ -514,11 +539,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         @JavascriptInterface
-        fun speakTurkish(text: String) {
-            speakWithLang(text, "tr")
-        }
-
-        @JavascriptInterface
         fun setSpeechRate(rate: Float) {
             if (ttsReady) {
                 tts?.setSpeechRate(rate.coerceIn(0.6f, 1.8f))
@@ -561,11 +581,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         @JavascriptInterface
         fun saveTopicPreferencesJson(prefsJson: String) {
             try {
-                getSharedPreferences("kupur_alerts", Context.MODE_PRIVATE)
+                getSharedPreferences(NotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putString("prefs_json", prefsJson)
                     .apply()
-                KupurSyncJobService.schedulePeriodicSync(applicationContext)
+                KupurSyncWorker.schedulePeriodicSync(applicationContext)
+                bgExecutor.execute {
+                    NotificationHelper.syncFcmSubscriptionToWorker(applicationContext)
+                }
             } catch (_: Exception) {
             }
         }
@@ -573,11 +596,87 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         @JavascriptInterface
         fun syncSeenAlertIdsJson(idsJson: String) {
             try {
-                getSharedPreferences("kupur_alerts", Context.MODE_PRIVATE)
+                getSharedPreferences(NotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putString("seen_ids_json", idsJson)
                     .apply()
             } catch (_: Exception) {
+            }
+        }
+
+        @JavascriptInterface
+        fun getFcmToken(): String {
+            return getSharedPreferences(NotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString("fcm_token", "") ?: ""
+        }
+
+        @JavascriptInterface
+        fun drainBackgroundInboxJson(): String {
+            return NotificationHelper.drainBackgroundInboxJson(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun scheduleDelayedBackgroundTest(delaySec: Int) {
+            KupurSyncWorker.scheduleDelayedTest(applicationContext, delaySec)
+        }
+
+        @JavascriptInterface
+        fun getNotificationDiagnosticsJson(): String {
+            val prefs = getSharedPreferences(NotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
+            val permOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+            val notifEnabled = NotificationManagerCompat.from(this@MainActivity).areNotificationsEnabled()
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val ignoringBat = pm?.isIgnoringBatteryOptimizations(packageName) ?: true
+            val fcmReady = try { FirebaseApp.getApps(this@MainActivity).isNotEmpty() } catch (_: Exception) { false }
+            val fcmToken = prefs.getString("fcm_token", "") ?: ""
+            return JSONObject()
+                .put("permissionGranted", permOk)
+                .put("notificationsEnabled", notifEnabled)
+                .put("ignoringBatteryOptimizations", ignoringBat)
+                .put("fcmReady", fcmReady)
+                .put("fcmToken", fcmToken)
+                .put("workManagerScheduled", prefs.getBoolean("work_manager_scheduled", false))
+                .put("lastSyncAtMs", prefs.getLong("last_sync_at_ms", 0L))
+                .put("lastSyncStatus", prefs.getString("last_sync_status", "") ?: "")
+                .put("lastSyncError", prefs.getString("last_sync_error", "") ?: "")
+                .toString()
+        }
+
+        @JavascriptInterface
+        fun openNotificationSettings() {
+            runOnUiThread {
+                try {
+                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    startActivity(fallback)
+                }
+            }
+        }
+
+        @SuppressLint("BatteryLife")
+        @JavascriptInterface
+        fun requestIgnoreBatteryOptimizations() {
+            runOnUiThread {
+                try {
+                    val intent = Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:$packageName")
+                    )
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } catch (_: Exception) {
+                    }
+                }
             }
         }
 
@@ -588,33 +687,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val res = KupurSyncJobService.checkLatestGithubRelease(curVer)
                 if (res.optBoolean("hasUpdate", false)) {
                     val tag = res.optString("tagName")
-                    val prefs = getSharedPreferences("kupur_alerts", Context.MODE_PRIVATE)
+                    val prefs = getSharedPreferences(NotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
                     val notifiedTag = prefs.getString("notified_update_tag", "")
                     if (!isManual && tag.isNotBlank() && tag != notifiedTag) {
-                        prefs.edit().putString("notified_update_tag", tag).apply()
                         val dlUrl = res.optString("apkUrl", res.optString("releaseUrl"))
-                        try {
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-                            ) {
-                                val tapIntent = Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)).apply {
-                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                }
-                                val pi = PendingIntent.getActivity(this@MainActivity, 99881, tapIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                                val b = NotificationCompat.Builder(this@MainActivity, KupurSyncJobService.NOTIF_CHANNEL_UPDATES)
-                                    .setSmallIcon(R.mipmap.ic_launcher)
-                                    .setContentTitle("KÜPÜR Yeni Sürüm Hazır ($tag)")
-                                    .setContentText("Yeni sürüm yayınlandı. Güncellemek için dokunun.")
-                                    .setPriority(NotificationCompat.PRIORITY_HIGH)
-                                    .setAutoCancel(true)
-                                    .setContentIntent(pi)
-                                NotificationManagerCompat.from(this@MainActivity).notify(99881, b.build())
-                            }
-                        } catch (_: Exception) {
+                        if (NotificationHelper.postUpdateNotification(applicationContext, tag, dlUrl)) {
+                            prefs.edit().putString("notified_update_tag", tag).apply()
                         }
                     }
                 }
-                val qJson = org.json.JSONObject.quote(res.toString())
+                val qJson = JSONObject.quote(res.toString())
                 runOnUiThread {
                     webView.evaluateJavascript(
                         "window.__kupurOnUpdateInfo && window.__kupurOnUpdateInfo($qJson, ${if (isManual) "true" else "false"});",
@@ -626,39 +708,32 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         @JavascriptInterface
         fun sendTopicNotification(title: String, body: String, articleId: String, topicLabel: String) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    requestNotificationPermission()
-                    return
-                }
+            if (!NotificationHelper.canPostNotifications(this@MainActivity)) {
+                requestNotificationPermission()
+                return
             }
-            try {
-                val tapIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    if (articleId.isNotBlank()) putExtra("article_id", articleId)
-                }
-                val notifId = if (articleId.isNotBlank()) (articleId.hashCode() and 0x7FFFFFFF) else (System.currentTimeMillis() % 100000).toInt()
-                val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                val pi = PendingIntent.getActivity(this@MainActivity, notifId, tapIntent, piFlags)
-
-                val builder = NotificationCompat.Builder(this@MainActivity, NOTIF_CHANNEL_ID)
-                    .setSmallIcon(R.mipmap.ic_launcher)
-                    .setContentTitle(title.take(100))
-                    .setContentText(body.take(180))
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(360)))
-                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                    .setAutoCancel(true)
-                    .setContentIntent(pi)
-
-                NotificationManagerCompat.from(this@MainActivity).notify(notifId, builder.build())
-            } catch (_: Exception) {
-            }
+            NotificationHelper.postArticleNotification(
+                context = applicationContext,
+                title = title,
+                body = body,
+                articleId = articleId,
+                topicLabel = topicLabel,
+                sourceName = "KÜPÜR",
+                recordInInbox = false
+            )
         }
 
         @JavascriptInterface
         fun openExternal(url: String) {
+            val clean = url.trim()
+            if (!clean.startsWith("https://", ignoreCase = true) && !clean.startsWith("http://", ignoreCase = true)) {
+                return
+            }
             runOnUiThread {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(clean)))
+                } catch (_: Exception) {
+                }
             }
         }
     }

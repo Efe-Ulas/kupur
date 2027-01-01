@@ -19,7 +19,7 @@
 
 ---
 
-## Öne Çıkan Özellikler (`v1.8.0`)
+## Öne Çıkan Özellikler (`v1.9.0`)
 
 - **5 Sekme · 87 Doğrulanmış Canlı Kaynak**
   - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV (+ YouTube), Yeni Yaşam
@@ -32,7 +32,8 @@
   - Yabancı haberlerde aktif dile göre **İngilizce** veya **Türkçe** seslendirme, **Tam Metni Dinle / Kısa Dinle**, tekli ve çoklu **Sesli Özet Masası**, oynatma hızı ve anında durdurma.
 - **Uygulama Kapalıyken de Çalışan Konu Bildirimleri:**
   - **5 grup altında 27 hazır konu** *(Dünya, Orta Doğu, ABD, AB, NATO, İşçi Sınıfı Direnişleri, Ekonomi, Hukuk & Cezaevleri, Kadın & Feminist Mücadele, LGBTİ+, Gençlik, Çocuk Hakları, Ekoloji, TÖP & Alanlar vb.)* + **özel anahtar kelimeler**.
-  - İster tümünü seçin, ister tek bir konu seçin, ister tek tıkla kapatın. Android'de `JobScheduler` servisiyle, Windows'ta hafif arka plan ajanıyla (`kupur_bg_agent.py`) uygulama kapalıyken bile yerel sistem bildirimi gelir.
+  - İster tümünü seçin, ister tek bir konu seçin, ister tek tıkla kapatın. **Cloudflare Worker Cron + KV** üzerinden **Web Push (VAPID)** ve **Android FCM** + hafif **WorkManager** RSS yedeğiyle, Windows'ta ise `kupur_bg_agent.py` ile uygulama tamamen kapalıyken bile bildirim gelir.
+  - Bildirim çekmecesinde canlı **Arka Plan Bildirim Durumu (Tanı)**, **5 sn Arka Plan Testi**, **Bildirim Ayarlarını Aç** ve **Pil Kısıtlamasını Kaldır** araçları yer alır.
 - **Otomatik GitHub Sürüm Denetimi & Güncelleme:**
   - Yeni sürüm yayınlandığında hem PC hem Android'de bildirim ve uygulama içi **Güncelle** çubuğu çıkar; Android'de doğrudan yeni `KUPUR.apk` indirilir, Windows'ta tek tıkla uygulama güncellenir.
 - **Gerçek Site Görselleri & Temiz Bağlamsal Fotoğraf Havuzu:**
@@ -45,7 +46,7 @@
 ## Kurulum ve Kullanım
 
 ### Android (`KUPUR.apk`)
-- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v1.8.0)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
+- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v1.9.0)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
 - Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
 
 ### Windows (`KUPUR.exe`)
@@ -60,6 +61,12 @@
 ---
 
 ## Sürüm Geçmişi
+
+### `v1.9.0` — Hibrit Push (FCM + Web Push VAPID), WorkManager & Tam Güvenlik Sertleştirmesi
+- **Kapalı Uygulama Push Mimarisi:** Cloudflare Worker'a (`cloudflare-worker/rss-proxy.js`) 5 dk döner Cron tarayıcısı, KV abonelik/tekilleştirme deposu, RFC 8291 Web Push (VAPID) ve FCM HTTP v1 yüksek öncelikli push gönderici eklendi ([PUSH_SETUP.md](cloudflare-worker/PUSH_SETUP.md)).
+- **Android WorkManager + FCM + Tanı Paneli:** Ağır `JobScheduler` yerine hafif RSS-only `KupurSyncWorker` (`WorkManager`), `KupurFirebaseMessagingService`, tek renkli bildirim ikonu (`ic_stat_kupur`), açılışta otomatik konu/kaynak senkronizasyonu, uygulama içi gelen kutusu (`alertInbox`) aktarımı, **5 sn Arka Plan Testi**, pil optimizasyonu ve sistem bildirim ayarları kısayolu eklendi.
+- **Web/PWA Push & Offline:** `sw.js` içine `push` ve `notificationclick` dinleyicileri ile çevrimdışı `feeds.json` önbellek eşleştirme düzeltmesi (`ignoreSearch: true`), çevrimdışı uyarı bandı, `fallbackUrls` desteği ve tüm platformlarla uyumlu SHA-1 haber ID tekilleştirmesi eklendi.
+- **Güvenlik & Testler:** Cloudflare Worker için sıkı CORS + 80+ kaynak domain beyaz listesi; Python sunucusunda `127.0.0.1` bağlama, SSRF engeli (`is_safe_public_url`) ve doğrulanmış TLS; Android'de `usesCleartextTraffic="false"` + URL şema doğrulaması + `JSONObject.quote()` kaçışı; sabit release keystore CI desteği ve otomatik birim testleri (`tests/test_kupur.py`) eklendi.
 
 ### `v1.8.0` — Arka Plan Bildirimleri, Otomatik Güncelleme & Hakkında
 - **Android Arka Plan Servisi:** `KupurSyncJobService` (`JobScheduler`) ve `BootReceiver` ile uygulama kapalıyken ve yeniden başlatma sonrası ~15 dakikada bir otomatik akış yenileme, konu bildirimi ve sürüm kontrolü.
