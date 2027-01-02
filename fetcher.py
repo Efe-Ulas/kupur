@@ -22,7 +22,10 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
+try:
+    from defusedxml import ElementTree as ET  # type: ignore[import-not-found]
+except ImportError:
+    import xml.etree.ElementTree as ET  # nosec B405 # nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -107,7 +110,7 @@ def fetch_url(
     if extra_headers:
         headers.update(extra_headers)
     req = urllib.request.Request(encoded_url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout, context=_make_ssl_context()) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=_make_ssl_context()) as resp:  # nosec B310
         final_url = resp.geturl()
         if final_url != encoded_url and not is_safe_public_url(final_url):
             raise ValueError("Yönlendirilen hedef adres güvenlik politikasınca engellendi")
@@ -389,6 +392,9 @@ def _clean_xml(xml_text: str) -> str:
     idx = xml_text.find("<")
     if idx > 0:
         xml_text = xml_text[idx:]
+    # Strip DOCTYPE and ENTITY declarations to block XXE / XML entity expansion bombs
+    xml_text = re.sub(r"<!DOCTYPE\b[^>\[]*(?:\[[\s\S]*?\])?\s*>", "", xml_text, flags=re.IGNORECASE)
+    xml_text = re.sub(r"<!ENTITY\b[^>]*>", "", xml_text, flags=re.IGNORECASE)
     xml_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", xml_text)
     xml_text = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", "&amp;", xml_text)
     return xml_text
@@ -438,7 +444,7 @@ def _parse_feed_fallback_regex(xml_text: str, source: dict[str, Any]) -> list[di
         if not image:
             image = extract_first_image_from_html(best_html, site_url)
 
-        item_id = hashlib.sha1(f"{source['id']}:{link}".encode("utf-8")).hexdigest()[:14]
+        item_id = hashlib.sha1(f"{source['id']}:{link}".encode("utf-8"), usedforsecurity=False).hexdigest()[:14]
         items.append(
             {
                 "id": item_id,
@@ -477,7 +483,7 @@ def _youtube_thumb_from_link(link: str) -> str:
 def parse_feed_xml(xml_text: str, source: dict[str, Any]) -> list[dict[str, Any]]:
     cleaned = _clean_xml(xml_text)
     try:
-        root = ET.fromstring(cleaned)
+        root = ET.fromstring(cleaned)  # nosec B314
     except ET.ParseError:
         return _parse_feed_fallback_regex(cleaned, source)
 
@@ -565,7 +571,7 @@ def parse_feed_xml(xml_text: str, source: dict[str, Any]) -> list[dict[str, Any]
                 if c and c not in cats and len(c) < 35:
                     cats.append(c)
 
-        item_id = hashlib.sha1(f"{source['id']}:{link}".encode("utf-8")).hexdigest()[:14]
+        item_id = hashlib.sha1(f"{source['id']}:{link}".encode("utf-8"), usedforsecurity=False).hexdigest()[:14]
         items.append(
             {
                 "id": item_id,
@@ -631,7 +637,7 @@ def _parse_resmi_gazete_html(html_text: str, source: dict[str, Any]) -> list[dic
         if not title or len(title) < 12 or title.lower().startswith("pdf görüntüle"):
             continue
         seen_links.add(href)
-        item_id = hashlib.sha1(f"{source['id']}:{href}".encode("utf-8")).hexdigest()[:14]
+        item_id = hashlib.sha1(f"{source['id']}:{href}".encode("utf-8"), usedforsecurity=False).hexdigest()[:14]
         items.append(
             {
                 "id": item_id,
@@ -740,7 +746,7 @@ def _fetch_public_telegram_channel(telegram_url_or_handle: str, source: dict[str
             published_at, ts = parse_date_to_iso(dm.group(1) if dm else "")
             im = re.search(r"background-image:url\('([^']+)'\)", blk)
             image = im.group(1) if (im and im.group(1).startswith("http")) else ""
-            item_id = hashlib.sha1(f"{source['id']}:{link}".encode("utf-8")).hexdigest()[:14]
+            item_id = hashlib.sha1(f"{source['id']}:{link}".encode("utf-8"), usedforsecurity=False).hexdigest()[:14]
             items.append(
                 {
                     "id": item_id,
@@ -819,7 +825,7 @@ def _parse_html_listing(html_text: str, base_url: str, source: dict[str, Any]) -
         seen_paths.add(low_path)
         img = upgrade_image_url(extract_first_image_from_html(inner, base_url))
         idx = len(items)
-        item_id = hashlib.sha1(f"{source['id']}:{full_url}".encode("utf-8")).hexdigest()[:14]
+        item_id = hashlib.sha1(f"{source['id']}:{full_url}".encode("utf-8"), usedforsecurity=False).hexdigest()[:14]
         items.append(
             {
                 "id": item_id,
@@ -1101,7 +1107,7 @@ def _translate_single_raw(text: str, source_lang: str = "auto", target_lang: str
         f"&dt=t&q={urllib.parse.quote(clean)}"
     )
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=8, context=_make_ssl_context()) as resp:
+    with urllib.request.urlopen(req, timeout=8, context=_make_ssl_context()) as resp:  # nosec B310
         data = json.loads(resp.read().decode("utf-8"))
         if isinstance(data, list) and data and isinstance(data[0], list):
             raw_tr = "".join(seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()
@@ -1120,7 +1126,7 @@ def translate_texts_to_tr(texts: list[str], source_lang: str = "auto") -> list[s
         if not clean:
             results[idx] = ""
             continue
-        key = hashlib.sha1(f"tr:{clean}".encode("utf-8")).hexdigest()[:16]
+        key = hashlib.sha1(f"tr:{clean}".encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
         if key in cache:
             results[idx] = clean_translation_text(cache[key])
         else:
@@ -1164,7 +1170,7 @@ def enrich_foreign_translations(items: list[dict[str, Any]]) -> int:
         title = (it.get("title") or "").strip()
         summary = (it.get("summary") or "").strip()
         payload = f"{title}{SEP}{summary}" if summary else title
-        key = hashlib.sha1(f"item_tr:{payload}".encode("utf-8")).hexdigest()[:16]
+        key = hashlib.sha1(f"item_tr:{payload}".encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
         if key in cache and cache[key]:
             parts = cache[key].split("|||", 1)
             it["titleTr"] = clean_translation_text(parts[0])
@@ -1260,7 +1266,7 @@ def discover_feed_url(page_url: str) -> dict[str, Any]:
     head_low = text[:500].lower()
     if any(tok in head_low for tok in ("<rss", "<feed", "<rdf:rdf", "<?xml")):
         try:
-            root = ET.fromstring(_clean_xml(text))
+            root = ET.fromstring(_clean_xml(text))  # nosec B314
             title = ""
             for el in root.iter():
                 if _local_name(el.tag) == "title" and el.text and el.text.strip():

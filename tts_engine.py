@@ -506,7 +506,7 @@ def _synth_turkish_chunk(chunk_text: str, pause_sec: float, voice: str, emotion:
 
     voice_norm = (voice or DEFAULT_VOICE).strip().replace("-", "_")
     emotion_norm = (emotion or DEFAULT_EMOTION).strip() or DEFAULT_EMOTION
-    key = hashlib.sha1(f"tr:{voice_norm}:{emotion_norm}:{pause_sec:.2f}:{chunk_text}".encode("utf-8")).hexdigest()[:20]
+    key = hashlib.sha1(f"tr:{voice_norm}:{emotion_norm}:{pause_sec:.2f}:{chunk_text}".encode("utf-8"), usedforsecurity=False).hexdigest()[:20]
     AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     wav_path = AUDIO_CACHE_DIR / f"{key}.wav"
     if wav_path.exists() and wav_path.stat().st_size > 100:
@@ -531,7 +531,7 @@ def _synth_english_chunk(chunk_text: str, voice: str = DEFAULT_EN_VOICE) -> Path
     import edge_tts
 
     voice_norm = voice or DEFAULT_EN_VOICE
-    key = hashlib.sha1(f"en:{voice_norm}:{chunk_text}".encode("utf-8")).hexdigest()[:20]
+    key = hashlib.sha1(f"en:{voice_norm}:{chunk_text}".encode("utf-8"), usedforsecurity=False).hexdigest()[:20]
     AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     mp3_path = AUDIO_CACHE_DIR / f"{key}.mp3"
     if mp3_path.exists() and mp3_path.stat().st_size > 100:
@@ -712,7 +712,7 @@ def synthesize_speech(
     if len(clean_text) > 4500:
         clean_text = clean_text[:4500].rsplit(".", 1)[0] + "."
 
-    cache_key = hashlib.sha1(f"full:{voice_norm}:{emotion_norm}:{clean_text}".encode("utf-8")).hexdigest()[:20]
+    cache_key = hashlib.sha1(f"full:{voice_norm}:{emotion_norm}:{clean_text}".encode("utf-8"), usedforsecurity=False).hexdigest()[:20]
     AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     wav_path = AUDIO_CACHE_DIR / f"{cache_key}.wav"
     if wav_path.exists() and wav_path.stat().st_size > 100:

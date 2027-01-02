@@ -93,6 +93,8 @@ def check_github_update(force: bool = False) -> dict[str, Any]:
         "hasUpdate": False,
     }
     try:
+        if not GITHUB_LATEST_RELEASE_API.startswith("https://api.github.com/"):
+            raise ValueError("Invalid GitHub release endpoint")
         req = urllib.request.Request(
             GITHUB_LATEST_RELEASE_API,
             headers={
@@ -100,7 +102,7 @@ def check_github_update(force: bool = False) -> dict[str, Any]:
                 "User-Agent": f"KupurDesktop/{APP_VERSION}",
             },
         )
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with urllib.request.urlopen(req, timeout=8) as resp:  # nosec B310
             rel = json.loads(resp.read().decode("utf-8"))
         tag = str(rel.get("tag_name") or "").strip()
         latest = tag.lstrip("vV")
@@ -130,11 +132,13 @@ def check_github_update(force: bool = False) -> dict[str, Any]:
 
 def apply_windows_self_update() -> dict[str, Any]:
     """Download latest main archive from GitHub and update app files safely without touching .venv or caches."""
+    if not GITHUB_MAIN_ZIP_URL.startswith("https://github.com/"):
+        raise ValueError("Invalid GitHub archive endpoint")
     req = urllib.request.Request(
         GITHUB_MAIN_ZIP_URL,
         headers={"User-Agent": f"KupurDesktop/{APP_VERSION}"},
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310
         raw_zip = resp.read()
     updated = 0
     allowed_prefixes = ("public/",)
@@ -502,7 +506,7 @@ class BultenHandler(BaseHTTPRequestHandler):
 
         if path == "/api/health":
             host, port = self.server.server_address[0], self.server.server_address[1]
-            lan_urls = [f"http://{ip}:{port}" for ip in get_lan_ips()] if host in ("0.0.0.0", "::", "") else []
+            lan_urls = [f"http://{ip}:{port}" for ip in get_lan_ips()] if host in ("0.0.0.0", "::", "") else []  # nosec B104
             self._send_json(
                 {
                     "ok": True,

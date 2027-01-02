@@ -70,7 +70,7 @@ SOURCE_LABELS = {
 
 
 def _url_key(url: str) -> str:
-    return "v2:" + hashlib.sha1(url.strip().encode("utf-8")).hexdigest()[:20]
+    return "v2:" + hashlib.sha1(url.strip().encode("utf-8"), usedforsecurity=False).hexdigest()[:20]
 
 
 def _content_hash(paragraphs: list[str]) -> str:
