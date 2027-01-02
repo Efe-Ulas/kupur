@@ -100,6 +100,39 @@ class TestWorkerAndCatalogIntegrity(unittest.TestCase):
         self.assertIn("addEventListener('notificationclick'", sw_js)
         self.assertIn("addEventListener('pushsubscriptionchange'", sw_js)
         self.assertIn("ignoreSearch: true", sw_js)
+        # Full offline PWA caching layers: navigation fallback, feeds, articles, media, fonts
+        self.assertIn("req.mode === 'navigate'", sw_js)
+        self.assertIn("MEDIA_CACHE", sw_js)
+        self.assertIn("ARTICLE_CACHE", sw_js)
+        self.assertIn("FONT_CACHE", sw_js)
+        self.assertIn("'./data/feeds.json'", sw_js)
+
+    def test_pwa_manifest_icons_shortcuts_and_install_guide_complete(self):
+        manifest = json.loads((ROOT / "public" / "manifest.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("display"), "standalone")
+        self.assertTrue(manifest.get("id"))
+        self.assertGreaterEqual(len(manifest.get("shortcuts", [])), 3)
+        purposes = {ic.get("purpose") for ic in manifest.get("icons", [])}
+        self.assertIn("any", purposes)
+        self.assertIn("maskable", purposes)
+        for ic in manifest.get("icons", []):
+            rel = str(ic["src"]).lstrip("./")
+            self.assertTrue((ROOT / "public" / rel).exists(), f"Missing manifest icon: {rel}")
+        self.assertTrue((ROOT / "public" / "icons" / "apple-touch-icon.png").exists())
+        self.assertTrue((ROOT / "public" / "icons" / "og-card.png").exists())
+        index_html = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="pwa-install-banner"', index_html)
+        self.assertIn('id="install-overlay"', index_html)
+        self.assertIn("apple-touch-icon.png", index_html)
+        self.assertIn("og-card.png", index_html)
+        app_js = (ROOT / "public" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("refreshPwaInstallUi", app_js)
+        self.assertIn("openInstallGuide", app_js)
+        self.assertIn("saveOfflineArticle", app_js)
+        self.assertIn("readOfflineArticle", app_js)
+        worker_js = (ROOT / "cloudflare-worker" / "rss-proxy.js").read_text(encoding="utf-8")
+        self.assertIn('"https://www.elyazmalari.com"', worker_js)
+        self.assertIn('"https://elyazmalari.com"', worker_js)
 
     def test_worker_uses_single_cron_kv_key_and_per_batch_bootstrap(self):
         worker_js = (ROOT / "cloudflare-worker" / "rss-proxy.js").read_text(encoding="utf-8")

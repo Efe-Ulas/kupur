@@ -2815,7 +2815,7 @@ body.has-audio-bar .drawer-body {
 }
 
 .offline-banner-inner {
-  min-height: 34px;
+  min-height: 36px;
   padding-top: 5px;
   padding-bottom: 5px;
   font-size: 12px;
@@ -2823,7 +2823,23 @@ body.has-audio-bar .drawer-body {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   text-align: center;
+}
+
+.offline-bookmarks-btn {
+  padding: 2px 9px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.offline-bookmarks-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .alert-diag-box {
@@ -2994,6 +3010,164 @@ body.has-audio-bar .drawer-body {
 .ext-pill-ico {
   flex-shrink: 0;
   opacity: 0.85;
+}
+
+/* ==================== PWA INSTALL STRIP & GUIDE ==================== */
+.pwa-install-banner {
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.pwa-install-inner {
+  min-height: 40px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.pwa-install-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.pwa-install-badge {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: var(--ink);
+  color: var(--bg);
+  flex-shrink: 0;
+}
+
+.pwa-install-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pwa-install-cta {
+  padding: 5px 11px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pwa-install-cta:hover {
+  opacity: 0.92;
+}
+
+.pwa-install-guide-btn {
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pwa-install-guide-btn:hover {
+  background: var(--surface-hover);
+}
+
+.pwa-install-dismiss {
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--ink-3);
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pwa-install-dismiss:hover {
+  color: var(--ink);
+  border-color: var(--ink-3);
+}
+
+.install-sheet {
+  width: min(520px, 100%);
+}
+
+.install-direct-box {
+  padding: 14px;
+  margin-bottom: 14px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.install-step-card {
+  padding: 14px;
+  margin-bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.install-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.install-step-tag {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: var(--bg);
+  border: 1px solid var(--rule-strong);
+  color: var(--ink);
+}
+
+.install-step-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.install-tip-note {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--rule);
+  font-size: 12px;
+  color: var(--ink-3);
 }
 
 /* ==================== SMART ARCHIVE RECOVERY STATUS BAR ==================== */

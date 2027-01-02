@@ -19,7 +19,7 @@
 
 ---
 
-## Öne Çıkan Özellikler (`v2.0.4`)
+## Öne Çıkan Özellikler (`v2.1.0`)
 
 - **5 Sekme · 87 Doğrulanmış Canlı Kaynak**
   - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV (+ YouTube), Yeni Yaşam
@@ -45,22 +45,43 @@
 
 ## Kurulum ve Kullanım
 
-### Android (`KUPUR.apk`)
-- Son derlenmiş **`KUPUR.apk`** dosyasını doğrudan indirin: [**KUPUR.apk (v2.0.4)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
-- Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
+### 1. Web Uygulaması / PWA — Ana Ekrana Ekle *(Önerilen — Mağaza ve APK Gerektirmez)*
 
-### Windows (`KUPUR.exe`)
+KÜPÜR'ü **Android, iPhone/iPad, Windows ve macOS** cihazlarda hiçbir mağaza onayı veya "bilinmeyen kaynak" uyarısı olmadan, tek bağlantıyla tam ekran uygulama gibi kurabilirsiniz:
+
+👉 **[https://efe-ulas.github.io/kupur/](https://efe-ulas.github.io/kupur/)**
+
+- **Android (Chrome / Brave / Edge):**
+  1. [efe-ulas.github.io/kupur](https://efe-ulas.github.io/kupur/) adresini açın.
+  2. Üstteki **"Ana Ekrana Ekle"** çubuğuna veya tarayıcının sağ üstündeki **⋮ (Menü) → "Ana ekrana ekle" / "Uygulamayı yükle"** seçeneğine dokunun.
+  3. **Yükle** dediğinizde KÜPÜR simgesi ana ekranınıza eklenir, tam ekran çalışır ve uzun basıldığında hızlı bölüm kısayolları *(Sol Mecra, Dünya, TÖP, Küpürlerim)* açılır.
+- **iPhone / iPad (Safari — iOS 16.4+):**
+  1. Adresi **Safari** ile açın.
+  2. Alt çubuktaki **Paylaş (`□↑`)** düğmesine dokunun.
+  3. Aşağı kaydırıp **"Ana Ekrana Ekle"** → sağ üstten **"Ekle"** deyin.
+  4. *(Not: iPhone'da konu bildirimleri yalnızca Ana Ekrana eklenmiş KÜPÜR simgesinden açıldığında etkinleşir.)*
+- **Windows / macOS / Linux (Chrome / Edge):**
+  1. Adresi tarayıcıda açın ve adres çubuğunun sağındaki **Uygulamayı Yükle (`⊕` / ekran)** simgesine tıklayın.
+  2. KÜPÜR kendi masaüstü penceresinde çalışır ve görev çubuğuna sabitlenebilir.
+- **Sıfır Cron / Canlı Yenileme:** Web/PWA sürümü, aktif **Cloudflare Worker kenar proxy'si** (`cloudflare-worker/rss-proxy.js`, 5 dk kenar önbellekli) üzerinden tüm 87 kaynağı ve Resmî Gazete'yi doğrudan kullanıcının tarayıcısında canlı yeniler ve çevrimdışı önbellek sunar.
+
+### 2. Android Yerel Uygulama (`KUPUR.apk` — Alternatif)
+- Doğrudan APK kurmak isteyen Android kullanıcıları için: [**KUPUR.apk (v2.1.0)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
+- Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, Firebase FCM arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
+
+### 3. Windows Masaüstü (`KUPUR.exe` — Alternatif)
 - Klasördeki **`KUPUR.exe`** dosyasına çift tıklamanız yeterlidir.
 - Tarayıcı açmadan kendi masaüstü penceresinde (WebView2) çalışır; pencere kapatıldığında arka plan bildirim ajanı (`kupur_bg_agent.py`) hafif biçimde çalışmaya devam eder.
-
-### Web (GitHub Pages)
-- Tarayıcıdan anında erişim için: **[https://efe-ulas.github.io/kupur/](https://efe-ulas.github.io/kupur/)**
-- **Sıfır Cron / İstemci Taraflı Canlı Yenileme:** GitHub Actions zamanlayıcısı tamamen kaldırıldı (yalnızca kod güncellendiğinde çalışır). Web sürümü, aktif **Cloudflare Worker kenar proxy'si** (`cloudflare-worker/rss-proxy.js`, 5 dk kenar önbellekli) üzerinden **tüm 87 kaynağı ve Resmî Gazete'yi doğrudan kullanıcının tarayıcısında** (`DOMParser` + `localStorage`) canlı yeniler.
-- **Not:** `KUPUR.exe` (Windows) ve `KUPUR.apk` (Android) yerel uygulamaları CORS kısıtına takılmadığı için en başından beri tüm 87 kaynağı GitHub Actions'a ihtiyaç duymadan doğrudan cihaz üzerinde canlı çeker.
 
 ---
 
 ## Sürüm Geçmişi
+
+### `v2.1.0` — Birincil PWA Deneyimi, Ana Ekrana Ekle Rehberi & Yeni Yüksek Çözünürlüklü İkonlar
+- **Tam Teşekküllü PWA Paketi:** `manifest.webmanifest` içine `id`, `categories`, uygulama ikonu hızlı kısayolları (`Sol Mecra`, `Dünya`, `TÖP`, `Küpürlerim`), Android uyumlu güvenli kenar boşluklu `icon-maskable-512.png`, iOS `apple-touch-icon.png` (180×180) ve paylaşım kartı `og-card.png` (1200×630) eklendi.
+- **Uygulama İçi & README "Ana Ekrana Ekle" Rehberi:** Tarayıcıdan açıldığında (kurulu değilse) 14 gün ertelenebilir sade kurulum bandı, tek tıkla kurulum (`beforeinstallprompt`), iPhone/iPad Safari yönlendirmesi ve adım adım platform rehberi eklendi.
+- **Tam Çevrimdışı (Offline) PWA Desteği:** Service Worker (`kupur-v31`) ile uygulama kabuğu, `feeds.json`, kısayol navigasyonları (`?tab=...`, `?view=bookmarks`), Google Fonts tipografisi, son **120 haber fotoğrafı** (`kupur-media-v1`), son **80 tam metin makalesi** (`kupur-articles-v1`) ve Türkçe çevirileri (`localStorage` son 40 tam metin + sınırsız **Küpürlerim**) internet yokken bile açılır; çevrimdışı bantta tek tıkla **Küpürlerimi Aç** kısayolu sunulur.
+- **Kısayol & iOS Bildirim Uyumu:** `?tab=...` ve `?view=bookmarks` uygulama kısayolu yönlendirmeleri ile iOS Safari kullanıcıları için Ana Ekrana Ekle bildirim ipucu eklendi.
 
 ### `v2.0.4` — France 24 / DW Türkçe Tam Metin Düzeltmesi & Doğrudan Site Çekimi (Sendika.Org, Ekmek ve Gül, Çatlak Zemin, Yeni Yaşam, Yerel)
 - **Açık Erişimli Dünya Basını Tam Metin Düzeltmesi:** `fetcher.py`, `FeedEngine.kt`, `ArchiveRecoveryEngine.kt` ve `rss-proxy.js` içine standart tarayıcı navigasyon başlıkları (`Sec-Fetch-*`), UTF-8 Türkçe karakterli URL kodlaması ve otomatik `gzip` çözümü eklendi — **France 24** (`38 paragraf / 5.100+ karakter`) ve **DW Türkçe** (`31 paragraf / 7.100+ karakter`) artık `Kısmi İçerik` yerine doğrudan **`Orijinal Kaynak · Tam Metin`** olarak açılır.

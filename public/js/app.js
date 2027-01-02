@@ -8,7 +8,7 @@
  * - Local live API + 24/7 static GitHub Pages compatibility
  */
 
-const APP_VERSION = '2.0.4';
+const APP_VERSION = '2.1.0';
 // Canlı Cloudflare Worker RSS Edge Proxy + Arka Plan Push Sunucusu (0 GitHub Actions cron maliyeti)
 const WEB_RSS_PROXY = 'https://kupur-rss-proxy.efecanaz36.workers.dev';
 
@@ -30,8 +30,10 @@ const STORAGE = {
   alertInbox: 'kupur.alertInbox',
   notifiedUpdateTag: 'kupur.notifiedUpdateTag',
   webLiveCache: 'kupur.webLiveCache',
+  offlineArticles: 'kupur.offlineArticles',
   deviceId: 'kupur.deviceId',
   fcmToken: 'kupur.fcmToken',
+  pwaInstallDismissedAt: 'kupur.pwaInstallDismissedAt',
 };
 
 const TAB_ICONS = {
@@ -854,6 +856,32 @@ function formatArchiveDate(iso) {
   }).format(new Date(ms));
 }
 
+const MAX_OFFLINE_ARTICLES = 40;
+
+function readOfflineArticle(articleId) {
+  if (!articleId) return null;
+  const store = readJsonStorage(STORAGE.offlineArticles, {});
+  return store && typeof store === 'object' ? store[articleId] || null : null;
+}
+
+function saveOfflineArticle(articleId, payload, trParas = null) {
+  if (!articleId || !payload || !Array.isArray(payload.paragraphs) || !payload.paragraphs.length) return;
+  const store = readJsonStorage(STORAGE.offlineArticles, {});
+  const prev = store[articleId] || {};
+  store[articleId] = {
+    status: payload.status || prev.status || 'full',
+    sourceType: payload.sourceType || prev.sourceType || 'original',
+    sourceLabel: payload.sourceLabel || prev.sourceLabel || 'Çevrimdışı Önbellek',
+    archiveUrl: payload.archiveUrl || prev.archiveUrl || '',
+    archivedAt: payload.archivedAt || prev.archivedAt || '',
+    paragraphs: payload.paragraphs.slice(0, 45),
+    paragraphsTr: Array.isArray(trParas) && trParas.length ? trParas.slice(0, 45) : (prev.paragraphsTr || null),
+    savedAt: Date.now(),
+  };
+  const entries = Object.entries(store).sort((a, b) => (b[1]?.savedAt || 0) - (a[1]?.savedAt || 0)).slice(0, MAX_OFFLINE_ARTICLES);
+  saveJsonStorage(STORAGE.offlineArticles, Object.fromEntries(entries));
+}
+
 async function loadFullArticleParagraphs(article, opts = {}) {
   if (!article || !article.link) return null;
   if (article.link.includes('news.google.com') || article.link.includes('youtube.com')) {
@@ -869,6 +897,21 @@ async function loadFullArticleParagraphs(article, opts = {}) {
       archiveUrl: article._savedArchiveUrl || '',
       archivedAt: article._savedArchivedAt || '',
       paragraphs: article._savedParagraphs,
+      fromCache: true,
+    };
+  }
+  const offlineHit = !opts.force ? readOfflineArticle(article.id) : null;
+  if (offlineHit && navigator.onLine === false) {
+    return {
+      ok: true,
+      status: offlineHit.status || 'full',
+      sourceType: offlineHit.sourceType || 'original',
+      sourceLabel: offlineHit.sourceLabel || 'Çevrimdışı Önbellek',
+      originalUrl: article.link,
+      archiveUrl: offlineHit.archiveUrl || '',
+      archivedAt: offlineHit.archivedAt || '',
+      paragraphs: offlineHit.paragraphs,
+      paragraphsTr: offlineHit.paragraphsTr || null,
       fromCache: true,
     };
   }
@@ -951,10 +994,37 @@ async function loadFullArticleParagraphs(article, opts = {}) {
           }
         }
       } catch {
+        if (offlineHit) {
+          return {
+            ok: true,
+            status: offlineHit.status || 'full',
+            sourceType: offlineHit.sourceType || 'original',
+            sourceLabel: offlineHit.sourceLabel || 'Çevrimdışı Önbellek',
+            originalUrl: article.link,
+            archiveUrl: offlineHit.archiveUrl || '',
+            archivedAt: offlineHit.archivedAt || '',
+            paragraphs: offlineHit.paragraphs,
+            paragraphsTr: offlineHit.paragraphsTr || null,
+            fromCache: true,
+          };
+        }
         // fallback below
       }
     }
-    return null;
+    return offlineHit
+      ? {
+          ok: true,
+          status: offlineHit.status || 'full',
+          sourceType: offlineHit.sourceType || 'original',
+          sourceLabel: offlineHit.sourceLabel || 'Çevrimdışı Önbellek',
+          originalUrl: article.link,
+          archiveUrl: offlineHit.archiveUrl || '',
+          archivedAt: offlineHit.archivedAt || '',
+          paragraphs: offlineHit.paragraphs,
+          paragraphsTr: offlineHit.paragraphsTr || null,
+          fromCache: true,
+        }
+      : null;
   })();
 
   article._extractPromise = task;
@@ -1685,14 +1755,16 @@ async function renderAlertDiagnostics() {
 
   // Web / PWA diagnostics
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
-  permEl.textContent =
-    perm === 'granted'
-      ? 'İzin Verildi'
-      : perm === 'denied'
-      ? 'Engellendi (Tarayıcı ayarından açın)'
-      : perm === 'default'
-      ? 'İzin Bekleniyor'
-      : 'Desteklenmiyor';
+  const iosNeedsHome = isIosDevice() && !isStandalonePwa();
+  permEl.textContent = iosNeedsHome
+    ? 'Önce Ana Ekrana Ekleyin (iOS Safari)'
+    : perm === 'granted'
+    ? 'İzin Verildi'
+    : perm === 'denied'
+    ? 'Engellendi (Tarayıcı ayarından açın)'
+    : perm === 'default'
+    ? 'İzin Bekleniyor'
+    : 'Desteklenmiyor';
 
   const cfg = state.pushConfig || (await fetchPushServerConfig());
   if (state.pushSubscribed) {
@@ -2191,6 +2263,25 @@ async function loadFeeds(forceRefresh = false, opts = {}) {
       }
     } catch (err) {
       console.error('Static feed load failed:', err);
+      // Pure offline fallback from browser localStorage cache if SW cache missed
+      const liveFallback = readJsonStorage(STORAGE.webLiveCache, null);
+      if (liveFallback && Array.isArray(liveFallback.items) && liveFallback.items.length) {
+        state.mode = 'static';
+        payload = {
+          generatedAt: liveFallback.generatedAt || '',
+          tabs: state.tabs.length ? state.tabs : [
+            { id: 'sol', label: 'Sol / Sosyalist', shortLabel: 'Sol Mecra', description: 'Çevrimdışı önbellek' },
+            { id: 'turkiye', label: 'Türkiye', shortLabel: 'Türkiye', description: 'Çevrimdışı önbellek' },
+            { id: 'yerel', label: 'Yerel Basın', shortLabel: 'Yerel', description: 'Çevrimdışı önbellek' },
+            { id: 'dunya', label: 'Dünya', shortLabel: 'Dünya', description: 'Çevrimdışı önbellek' },
+            { id: 'top', label: 'TÖP & Alanlar', shortLabel: 'TÖP & Alanlar', description: 'Çevrimdışı önbellek' },
+          ],
+          topDirectory: state.topDirectory,
+          sources: state.sources,
+          sourceStatus: [],
+          items: liveFallback.items,
+        };
+      }
     }
   }
 
@@ -2231,8 +2322,12 @@ async function loadFeeds(forceRefresh = false, opts = {}) {
   tryResolvePendingArticleOpen();
 
   // In static Web mode (GitHub Pages), also refresh live RSS directly inside the user's browser
-  if (state.mode === 'static' && (forceRefresh || isWebLiveCacheStale())) {
+  if (state.mode === 'static' && navigator.onLine !== false && (forceRefresh || isWebLiveCacheStale())) {
     refreshFeedsInBrowser({ silent: !forceRefresh || silent, prevIds });
+    return;
+  }
+  if (state.mode === 'static' && navigator.onLine === false && forceRefresh && !silent) {
+    showToast('Çevrimdışı moddasınız — önbellekteki haberler gösteriliyor');
     return;
   }
 
@@ -3686,17 +3781,24 @@ async function applyRecoveryResultToReader(art, data, opSeq) {
 
   if (Array.isArray(normalized.paragraphs) && normalized.paragraphs.length) {
     state.readerFullParasOrig = normalized.paragraphs;
+    if (Array.isArray(normalized.paragraphsTr) && normalized.paragraphsTr.length) {
+      state.readerFullParasTr = normalized.paragraphsTr;
+    }
+    saveOfflineArticle(art.id, normalized, state.readerFullParasTr);
     if (normalized.image && $('reader-figure').classList.contains('hidden')) {
       $('reader-image').src = normalized.image;
       $('reader-figure').classList.remove('hidden');
     }
-    if (state.readerLang === 'tr' && isForeign(art)) {
+    if (state.readerLang === 'tr' && isForeign(art) && !state.readerFullParasTr) {
       if (btn) btn.textContent = 'Tam metin Türkçeye çevriliyor...';
       const trParas = await translateLiveOnDemand(normalized.paragraphs, art.lang || 'en');
       if (state.readerOpSeq !== opSeq || !state.activeArticle || state.activeArticle.id !== art.id) {
         return;
       }
-      if (trParas) state.readerFullParasTr = trParas.map((p) => decodeHtmlEntities(p));
+      if (trParas) {
+        state.readerFullParasTr = trParas.map((p) => decodeHtmlEntities(p));
+        saveOfflineArticle(art.id, normalized, state.readerFullParasTr);
+      }
     }
     renderReaderContent();
     if (normalized.status === 'full') {
@@ -4045,7 +4147,92 @@ function closeOverlays() {
   $('sources-overlay').classList.add('hidden');
   $('briefing-overlay').classList.add('hidden');
   $('alerts-overlay')?.classList.add('hidden');
+  $('install-overlay')?.classList.add('hidden');
   document.body.style.overflow = '';
+}
+
+/* ==================== PWA INSTALL UX (ANDROID / iOS / DESKTOP) ==================== */
+function isStandalonePwa() {
+  return (
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    window.navigator.standalone === true
+  );
+}
+
+function isIosDevice() {
+  const ua = navigator.userAgent || '';
+  return /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function isPwaBannerDismissedRecently() {
+  const ts = Number(localStorage.getItem(STORAGE.pwaInstallDismissedAt) || 0);
+  return ts > 0 && Date.now() - ts < 14 * 24 * 60 * 60 * 1000;
+}
+
+function openInstallGuide() {
+  const directBox = $('install-direct-box');
+  directBox?.classList.toggle('hidden', !state.deferredInstallPrompt);
+  $('install-overlay')?.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+async function triggerPwaInstall() {
+  if (!state.deferredInstallPrompt) {
+    openInstallGuide();
+    return;
+  }
+  state.deferredInstallPrompt.prompt();
+  const choice = await state.deferredInstallPrompt.userChoice;
+  state.deferredInstallPrompt = null;
+  if (choice && choice.outcome === 'accepted') {
+    showToast('KÜPÜR cihazınıza kuruluyor...');
+    $('pwa-install-banner')?.classList.add('hidden');
+    closeOverlays();
+  }
+  refreshPwaInstallUi();
+}
+
+function refreshPwaInstallUi() {
+  const banner = $('pwa-install-banner');
+  const msg = $('pwa-install-msg');
+  const cta = $('btn-pwa-install-action');
+  const colSep = $('colophon-install-sep');
+  const colBtn = $('btn-colophon-install');
+  const drawerBtn = $('btn-install-pwa');
+  const deviceBox = $('device-info-box');
+
+  const isWebBrowser = state.mode === 'static' && !window.KupurAndroid && !isStandalonePwa();
+  colSep?.classList.toggle('hidden', !isWebBrowser);
+  colBtn?.classList.toggle('hidden', !isWebBrowser);
+
+  if (!isWebBrowser) {
+    banner?.classList.add('hidden');
+    drawerBtn?.classList.add('hidden');
+    return;
+  }
+
+  if (drawerBtn) {
+    drawerBtn.classList.remove('hidden');
+    drawerBtn.textContent = state.deferredInstallPrompt ? 'Ana Ekrana Ekle (Tek Tık)' : 'Ana Ekrana Ekle Rehberi';
+  }
+  deviceBox?.classList.remove('hidden');
+
+  if (isPwaBannerDismissedRecently()) {
+    banner?.classList.add('hidden');
+    return;
+  }
+
+  if (msg) {
+    if (isIosDevice()) {
+      msg.textContent = "iPhone/iPad'de uygulama gibi kullanmak için: Paylaş (□↑) → Ana Ekrana Ekle";
+    } else if (state.deferredInstallPrompt) {
+      msg.textContent = "KÜPÜR'ü tek tıkla ana ekranınıza ekleyin — mağaza veya APK gerekmez.";
+    } else {
+      msg.textContent = "KÜPÜR'ü tarayıcı menüsünden ana ekranınıza ekleyip uygulama gibi kullanın.";
+    }
+  }
+  cta?.classList.toggle('hidden', !state.deferredInstallPrompt);
+  banner?.classList.remove('hidden');
 }
 
 function toggleBookmark(article) {
@@ -4727,12 +4914,32 @@ function bindEvents() {
     }
   }, 60 * 1000);
 
-  // Offline / online status banner
+  // Offline / online status banner with cached article & bookmark count
   const syncOnlineBanner = () => {
-    $('offline-banner')?.classList.toggle('hidden', navigator.onLine !== false);
+    const isOffline = navigator.onLine === false;
+    $('offline-banner')?.classList.toggle('hidden', !isOffline);
+    if (isOffline) {
+      const bmCnt = Object.keys(state.bookmarks || {}).length;
+      const offCnt = Object.keys(readJsonStorage(STORAGE.offlineArticles, {}) || {}).length;
+      const txtEl = $('offline-banner-text');
+      if (txtEl) {
+        const extra = [];
+        if (offCnt > 0) extra.push(`${offCnt} tam metin`);
+        if (bmCnt > 0) extra.push(`${bmCnt} küpür`);
+        txtEl.textContent = extra.length
+          ? `Çevrimdışı mod — önbellekteki akış, ${extra.join(' ve ')} çevrimdışı okunabilir.`
+          : 'Çevrimdışı mod — son önbelleğe alınan haberler gösteriliyor.';
+      }
+    }
   };
+  $('btn-offline-bookmarks')?.addEventListener('click', () => {
+    state.bookmarkMode = true;
+    state.visibleCount = PAGE_SIZE;
+    renderAll();
+  });
   window.addEventListener('online', () => {
     syncOnlineBanner();
+    showToast('İnternet bağlantısı yeniden kuruldu — akış güncelleniyor');
     loadFeeds(true, { silent: true });
   });
   window.addEventListener('offline', syncOnlineBanner);
@@ -4758,15 +4965,24 @@ function bindEvents() {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     state.deferredInstallPrompt = e;
-    const installBtn = $('btn-install-pwa');
-    installBtn.classList.remove('hidden');
-    installBtn.onclick = async () => {
-      if (!state.deferredInstallPrompt) return;
-      state.deferredInstallPrompt.prompt();
-      await state.deferredInstallPrompt.userChoice;
-      state.deferredInstallPrompt = null;
-      installBtn.classList.add('hidden');
-    };
+    refreshPwaInstallUi();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    state.deferredInstallPrompt = null;
+    $('pwa-install-banner')?.classList.add('hidden');
+    showToast('KÜPÜR ana ekranınıza eklendi');
+    refreshPwaInstallUi();
+  });
+
+  $('btn-pwa-install-action')?.addEventListener('click', triggerPwaInstall);
+  $('btn-modal-pwa-install')?.addEventListener('click', triggerPwaInstall);
+  $('btn-pwa-install-guide')?.addEventListener('click', openInstallGuide);
+  $('btn-colophon-install')?.addEventListener('click', openInstallGuide);
+  $('btn-install-pwa')?.addEventListener('click', triggerPwaInstall);
+  $('btn-pwa-banner-dismiss')?.addEventListener('click', () => {
+    localStorage.setItem(STORAGE.pwaInstallDismissedAt, String(Date.now()));
+    $('pwa-install-banner')?.classList.add('hidden');
   });
 }
 
@@ -4802,13 +5018,22 @@ async function init() {
   drainAndroidBackgroundInbox();
   renderAlertsBadge();
   if (state.activeTab === 'top') renderFeed();
-  // Open specific article if launched from a PWA push notification click (?article=...&url=...)
+  // Open specific tab/bookmark/article if launched from a PWA App Shortcut or push notification
   const launchParams = new URLSearchParams(window.location.search);
+  const launchTab = launchParams.get('tab');
+  const launchView = launchParams.get('view');
+  if (launchView === 'bookmarks') {
+    state.bookmarkMode = true;
+    renderAll();
+  } else if (launchTab && state.tabs.some((t) => t.id === launchTab)) {
+    selectTab(launchTab);
+  }
   const launchArticle = launchParams.get('article');
   const launchUrl = launchParams.get('url') || '';
   if (launchArticle || launchUrl) {
     openArticleById(launchArticle || '', launchUrl);
   }
+  refreshPwaInstallUi();
   // Silently check GitHub Releases for a newer KÜPÜR version shortly after boot
   setTimeout(() => checkForAppUpdate(false), 3500);
 }

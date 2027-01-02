@@ -4,18 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#F4F0E6" id="meta-theme-color" />
-  <meta name="description" content="KÜPÜR — Sol/sosyalist mecra, Türkiye, Dünya ve TÖP & Alanlar için fotoğraflı, Türkçe çevirili ve sesli özet destekli medya takip uygulaması." />
+  <meta name="description" content="KÜPÜR — Sol/sosyalist mecra, Türkiye, Yerel Basın, Dünya ve TÖP & Alanlar için fotoğraflı, Türkçe çevirili, sesli özet ve konu bildirimli medya takip uygulaması." />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="KÜPÜR" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://efe-ulas.github.io/kupur/" />
+  <meta property="og:title" content="KÜPÜR — Bağımsız Medya Masası" />
+  <meta property="og:description" content="Sol/sosyalist mecra, Türkiye, Yerel Basın, Dünya ve TÖP & Alanlar — 87 canlı kaynak, Türkçe çeviri, sesli özet ve konu bildirimleri. Kurulumsuz PWA olarak ana ekrana ekleyin." />
+  <meta property="og:image" content="https://efe-ulas.github.io/kupur/icons/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
   <title>KÜPÜR — Medya Takip</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" rel="stylesheet" /></noscript>
-  <link rel="stylesheet" href="./css/app.css?v=17" />
+  <link rel="stylesheet" href="./css/app.css?v=18" />
 </head>
 <body>
   <div class="paper-grain" aria-hidden="true"></div>
@@ -113,7 +121,23 @@
       <!-- Offline Status Banner -->
       <div class="offline-banner hidden" id="offline-banner" role="status" aria-live="polite">
         <div class="container offline-banner-inner">
-          <span>Çevrimdışı mod — son önbelleğe alınan haberler gösteriliyor.</span>
+          <span id="offline-banner-text">Çevrimdışı mod — önbellekteki haberler ve kayıtlı küpürler gösteriliyor.</span>
+          <button type="button" class="offline-bookmarks-btn" id="btn-offline-bookmarks">Küpürlerimi Aç</button>
+        </div>
+      </div>
+
+      <!-- Subtle PWA "Ana Ekrana Ekle" Install Strip (Web browser mode only) -->
+      <div class="pwa-install-banner hidden" id="pwa-install-banner" role="region" aria-label="Ana Ekrana Ekle">
+        <div class="container pwa-install-inner">
+          <div class="pwa-install-text">
+            <span class="pwa-install-badge mono">UYGULAMA</span>
+            <span id="pwa-install-msg">KÜPÜR'ü mağaza veya APK gerekmeden ana ekranınıza ekleyip uygulama gibi kullanın.</span>
+          </div>
+          <div class="pwa-install-actions">
+            <button type="button" class="pwa-install-cta hidden" id="btn-pwa-install-action">Ana Ekrana Ekle</button>
+            <button type="button" class="pwa-install-guide-btn" id="btn-pwa-install-guide">Nasıl Eklenir?</button>
+            <button type="button" class="pwa-install-dismiss" id="btn-pwa-banner-dismiss" aria-label="Kapat">×</button>
+          </div>
         </div>
       </div>
     </header>
@@ -202,9 +226,11 @@
         <div class="colophon-left">
           <span class="colophon-brand">KÜPÜR</span>
           <span class="colophon-sep" aria-hidden="true">·</span>
-          <span class="mono" id="colophon-version">v2.0.4</span>
+          <span class="mono" id="colophon-version">v2.1.0</span>
           <span class="colophon-sep" aria-hidden="true">·</span>
           <button type="button" class="text-btn colophon-about-btn" id="btn-open-about">Hakkında</button>
+          <span class="colophon-sep hidden" id="colophon-install-sep" aria-hidden="true">·</span>
+          <button type="button" class="text-btn colophon-about-btn hidden" id="btn-colophon-install">Ana Ekrana Ekle</button>
         </div>
         <a class="colophon-dev" href="https://www.elyazmalari.com" target="_blank" rel="noopener noreferrer">
           <img src="./icons/elyazmalari-amblem.png" alt="El Yazmaları" class="colophon-dev-logo" />
@@ -480,7 +506,7 @@
         <section class="about-box" id="about-box" aria-label="Uygulama Hakkında">
           <div class="about-head">
             <span class="mono about-kicker">HAKKINDA</span>
-            <span class="mono about-version-pill" id="about-version">v2.0.4</span>
+            <span class="mono about-version-pill" id="about-version">v2.1.0</span>
           </div>
           <div class="about-app-title">KÜPÜR — Bağımsız Medya Masası</div>
           <div class="about-meta-grid">
@@ -609,9 +635,68 @@
     </aside>
   </div>
 
+  <!-- PWA "Ana Ekrana Ekle" Guide Drawer -->
+  <div class="overlay hidden" id="install-overlay" role="dialog" aria-modal="true" aria-labelledby="install-title">
+    <div class="overlay-backdrop" data-close="install"></div>
+    <aside class="drawer-sheet install-sheet">
+      <div class="drawer-header">
+        <div>
+          <h2 class="drawer-title" id="install-title">KÜPÜR'ü Ana Ekrana Ekle (PWA)</h2>
+          <p class="drawer-sub">Play Store, App Store veya imzasız APK uğraşı olmadan tam ekran uygulama olarak kurun.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="install" aria-label="Kapat">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="install-direct-box hidden" id="install-direct-box">
+          <p>Tarayıcınız tek tıkla kurulumu destekliyor:</p>
+          <button type="button" class="primary-btn" id="btn-modal-pwa-install">Şimdi Cihaza Kur</button>
+        </div>
+
+        <div class="install-step-card">
+          <div class="install-step-head">
+            <span class="install-step-tag mono">ANDROID</span>
+            <strong>Chrome · Brave · Edge</strong>
+          </div>
+          <ol class="install-step-list">
+            <li>Tarayıcının sağ üstündeki <strong>⋮ (Menü)</strong> simgesine dokunun.</li>
+            <li><strong>"Ana ekrana ekle"</strong> veya <strong>"Uygulamayı yükle"</strong> seçeneğini seçin.</li>
+            <li><strong>Yükle</strong> diyerek onaylayın — KÜPÜR simgesi ana ekranınıza eklenir ve tam ekran açılır.</li>
+          </ol>
+        </div>
+
+        <div class="install-step-card">
+          <div class="install-step-head">
+            <span class="install-step-tag mono">IPHONE / IPAD</span>
+            <strong>Safari (iOS 16.4+)</strong>
+          </div>
+          <ol class="install-step-list">
+            <li>Bu sayfayı <strong>Safari</strong> tarayıcısında açın.</li>
+            <li>Alt çubuktaki <strong>Paylaş (□↑)</strong> simgesine dokunun.</li>
+            <li>Aşağı kaydırıp <strong>"Ana Ekrana Ekle"</strong> → sağ üstten <strong>"Ekle"</strong> deyin.</li>
+          </ol>
+          <div class="install-tip-note">İpucu: iPhone'da konu bildirimleri yalnızca Ana Ekrana eklenmiş KÜPÜR simgesinden açıldığında aktif olur.</div>
+        </div>
+
+        <div class="install-step-card">
+          <div class="install-step-head">
+            <span class="install-step-tag mono">BİLGİSAYAR</span>
+            <strong>Windows · macOS · Linux (Chrome / Edge)</strong>
+          </div>
+          <ol class="install-step-list">
+            <li>Adres çubuğunun sağındaki <strong>Kur / Uygulamayı Yükle</strong> simgesine tıklayın.</li>
+            <li><strong>Yükle</strong> dediğinizde KÜPÜR ayrı bir masaüstü penceresi olarak başlar ve görev çubuğuna sabitlenebilir.</li>
+          </ol>
+        </div>
+      </div>
+    </aside>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=28"></script>
+  <script type="module" src="./js/app.js?v=30"></script>
 </body>
 </html>

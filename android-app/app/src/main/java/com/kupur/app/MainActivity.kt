@@ -531,9 +531,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         fun getAppVersion(): String {
             return try {
                 val pInfo = packageManager.getPackageInfo(packageName, 0)
-                pInfo.versionName ?: "2.0.4"
+                pInfo.versionName ?: "2.1.0"
             } catch (_: Exception) {
-                "2.0.4"
+                "2.1.0"
             }
         }
 

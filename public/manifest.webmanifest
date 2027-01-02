@@ -1,14 +1,19 @@
 {
-  "name": "KÜPÜR — Bağımsız Medya Takip",
+  "id": "./",
+  "name": "KÜPÜR — Bağımsız Medya Masası",
   "short_name": "KÜPÜR",
-  "description": "Sol/sosyalist mecra, Türkiye, Yerel Basın, Dünya ve TÖP & Alanlar haber akışı — fotoğraf destekli, Türkçe çevirili ve sesli özetli.",
+  "description": "Sol/sosyalist mecra, Türkiye, Yerel Basın, Dünya ve TÖP & Alanlar için fotoğraflı, Türkçe çevirili, sesli özet ve konu bildirimli bağımsız medya takip uygulaması.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
   "background_color": "#F4F0E6",
   "theme_color": "#F4F0E6",
   "lang": "tr",
+  "dir": "ltr",
+  "categories": ["news", "magazines"],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "./icons/icon-192.png",
@@ -17,19 +22,13 @@
       "purpose": "any"
     },
     {
-      "src": "./icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
       "src": "./icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icons/icon-512.png",
+      "src": "./icons/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -39,6 +38,32 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Sol / Sosyalist",
+      "short_name": "Sol Mecra",
+      "url": "./?tab=sol",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Dünya Basını",
+      "short_name": "Dünya",
+      "url": "./?tab=dunya",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "TÖP & Alanlar",
+      "short_name": "TÖP",
+      "url": "./?tab=top",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Küpürlerim",
+      "short_name": "Küpürlerim",
+      "url": "./?view=bookmarks",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

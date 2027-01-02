@@ -13,7 +13,7 @@
  * - Secret (Android FCM için): FCM_SERVICE_ACCOUNT_JSON
  */
 
-const WORKER_VERSION = "2.0.4";
+const WORKER_VERSION = "2.1.0";
 const SOURCES_MANIFEST_URL =
   "https://raw.githubusercontent.com/Efe-Ulas/kupur/main/sources.json";
 const MAX_FEEDS_PER_CRON_BATCH = 28;
@@ -44,6 +44,9 @@ const EMPTY_SPECULATION_RE =
 
 const ALLOWED_ORIGINS = new Set([
   "https://efe-ulas.github.io",
+  "https://www.elyazmalari.com",
+  "https://elyazmalari.com",
+  "https://kupur.elyazmalari.com",
   "https://appassets.androidplatform.net",
 ]);
 
