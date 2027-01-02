@@ -1598,6 +1598,9 @@ async function syncPushSubscriptionToWorker(payload = null) {
   if (state.mode === 'static' && 'serviceWorker' in navigator && 'PushManager' in window) {
     if (!prefs.enabled) {
       state.pushSubscribed = false;
+      // Hiç abone olmamış ziyaretçinin cihaz kimliğini sunucuya gönderme
+      const existing = await navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()).catch(() => null);
+      if (!existing) return false;
       fetch(`${WEB_RSS_PROXY}/push/unsubscribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

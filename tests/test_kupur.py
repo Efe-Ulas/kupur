@@ -159,6 +159,17 @@ class TestWorkerAndCatalogIntegrity(unittest.TestCase):
         self.assertIn("Content-Security-Policy", build_zip)
         self.assertIn("X-Content-Type-Options", build_zip)
         self.assertIn("Options -Indexes", build_zip)
+        self.assertIn("0o100644 << 16", build_zip)
+        self.assertIn('FilesMatch "^index\\\\.html$"', build_zip)
+        self.assertLess(
+            build_zip.index("max-age=604800"),
+            build_zip.index("no-cache, must-revalidate"),
+            "sw.js no-cache rule must come after generic .js 7-day cache rule",
+        )
+        sw_js = (ROOT / "public" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("k.startsWith('kupur-')", sw_js)
+        self.assertIn("isShell", sw_js)
+        self.assertIn("pushManager.getSubscription()", app_js)
 
         sec_yml = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
         for tool in ("gitleaks", "bandit", "semgrep", "osv-scanner", "codeql", "unittest"):

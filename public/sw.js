@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kupur-v32';
+const CACHE_NAME = 'kupur-v33';
 const MEDIA_CACHE = 'kupur-media-v1';
 const ARTICLE_CACHE = 'kupur-articles-v1';
 const FONT_CACHE = 'kupur-fonts-v1';
@@ -9,7 +9,7 @@ const APP_SHELL = [
   './',
   './index.html',
   './css/app.css?v=18',
-  './js/app.js?v=31',
+  './js/app.js?v=32',
   './data/feeds.json',
   './data/stock_photos.json',
   './data/topics.json',
@@ -48,7 +48,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => !ACTIVE_CACHES.has(k)).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith('kupur-') && !ACTIVE_CACHES.has(k)).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();
@@ -64,7 +64,9 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res && res.ok) {
+          const root = new URL('./', self.location.href).pathname;
+          const isShell = url.pathname === root || url.pathname === `${root}index.html`;
+          if (res && res.ok && isShell) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((c) => c.put('./index.html', clone));
           }
