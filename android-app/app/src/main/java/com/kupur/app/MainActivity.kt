@@ -531,9 +531,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         fun getAppVersion(): String {
             return try {
                 val pInfo = packageManager.getPackageInfo(packageName, 0)
-                pInfo.versionName ?: "2.1.0"
+                pInfo.versionName ?: "2.1.1"
             } catch (_: Exception) {
-                "2.1.0"
+                "2.1.1"
             }
         }
 
@@ -778,6 +778,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         @JavascriptInterface
         fun getDeviceId(): String {
             return NotificationHelper.getOrCreateDeviceId(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun getDeviceSecret(): String {
+            return NotificationHelper.getOrCreateDeviceSecret(applicationContext)
         }
 
         @JavascriptInterface

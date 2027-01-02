@@ -13,7 +13,19 @@
  * - Secret (Android FCM için): FCM_SERVICE_ACCOUNT_JSON
  */
 
-const WORKER_VERSION = "2.1.0";
+const WORKER_VERSION = "2.1.1";
+const MAX_POST_BODY_BYTES = 16384;
+const RATE_LIMIT_MAP = new Map();
+
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  "fcm.googleapis.com",
+  "android.googleapis.com",
+  "updates.push.services.mozilla.com",
+  ".push.services.mozilla.com",
+  "web.push.apple.com",
+  ".push.apple.com",
+  ".notify.windows.com",
+];
 const SOURCES_MANIFEST_URL =
   "https://raw.githubusercontent.com/Efe-Ulas/kupur/main/sources.json";
 const MAX_FEEDS_PER_CRON_BATCH = 28;
@@ -99,12 +111,85 @@ function corsHeaders(request, extra = {}) {
     "Access-Control-Allow-Headers": "Content-Type",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
     ...extra,
   };
   if (origin && isAllowedOrigin(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
   }
   return headers;
+}
+
+function isAllowedPushEndpoint(raw) {
+  if (!/^https:\/\//i.test(raw || "")) return false;
+  try {
+    const u = new URL(raw);
+    const h = u.hostname.toLowerCase();
+    return ALLOWED_PUSH_HOST_SUFFIXES.some((sfx) =>
+      sfx.startsWith(".") ? h.endsWith(sfx) : h === sfx
+    );
+  } catch {
+    return false;
+  }
+}
+
+function checkRateLimit(request, bucket, maxHits, windowSec) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const now = Math.floor(Date.now() / 1000);
+  const key = `${bucket}:${ip}`;
+  const entry = RATE_LIMIT_MAP.get(key);
+  if (!entry || now >= entry.resetAt) {
+    if (RATE_LIMIT_MAP.size > 4000) RATE_LIMIT_MAP.clear();
+    RATE_LIMIT_MAP.set(key, { count: 1, resetAt: now + windowSec });
+    return { allowed: true, retryAfter: 0 };
+  }
+  entry.count += 1;
+  if (entry.count > maxHits) {
+    return { allowed: false, retryAfter: Math.max(1, entry.resetAt - now) };
+  }
+  return { allowed: true, retryAfter: 0 };
+}
+
+async function readJsonLimited(request, maxBytes = MAX_POST_BODY_BYTES) {
+  const cl = Number(request.headers.get("Content-Length") || 0);
+  if (cl > maxBytes) {
+    return { ok: false, status: 413, error: "İstek gövdesi çok büyük" };
+  }
+  const raw = await request.text();
+  if (raw.length > maxBytes) {
+    return { ok: false, status: 413, error: "İstek gövdesi çok büyük" };
+  }
+  try {
+    return { ok: true, data: JSON.parse(raw) };
+  } catch {
+    return { ok: false, status: 400, error: "Geçersiz JSON" };
+  }
+}
+
+async function sha256Hex(input) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(input || "")));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function safeFetchAllowed(targetUrl, opts = {}, timeoutMs = 8000, maxRedirects = 3) {
+  let current = targetUrl;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    if (!isAllowedFeedUrl(current)) {
+      throw new Error("Disallowed redirect host");
+    }
+    const resp = await fetchWithTimeout(current, { ...opts, redirect: "manual" }, timeoutMs);
+    if (resp.status >= 300 && resp.status < 400) {
+      const loc = resp.headers.get("Location") || "";
+      if (!loc) return resp;
+      current = new URL(loc, current).href;
+      continue;
+    }
+    return resp;
+  }
+  throw new Error("Too many redirects");
 }
 
 function jsonResponse(request, payload, status = 200, extra = {}) {
@@ -284,8 +369,8 @@ async function sendWebPush(sub, payloadObj, env) {
   const endpoint = sub.endpoint || "";
   const p256dh = sub.keys?.p256dh || "";
   const auth = sub.keys?.auth || "";
-  if (!endpoint.startsWith("https://") || !p256dh || !auth) {
-    return { ok: false, status: 400, error: "Invalid web push subscription" };
+  if (!isAllowedPushEndpoint(endpoint) || !p256dh || !auth) {
+    return { ok: false, status: 400, error: "Invalid or disallowed web push endpoint" };
   }
   const aud = new URL(endpoint).origin;
   const subject = env.VAPID_SUBJECT || "mailto:iletisim@elyazmalari.com";
@@ -1112,11 +1197,11 @@ async function recoverArticleWorker(targetUrl, expectedTitle = "") {
 
   let partialCandidate = null;
 
-  // Stage 1: Original Source
+  // Stage 1: Original Source (manual redirect verification prevents open-redirect SSRF)
   try {
-    const resp = await fetchWithTimeout(
+    const resp = await safeFetchAllowed(
       targetUrl,
-      { redirect: "follow", headers: browserHeaders, cf: { cacheTtl: 1800, cacheEverything: true } },
+      { headers: browserHeaders, cf: { cacheTtl: 1800, cacheEverything: true } },
       7000
     );
     if (resp.ok) {
@@ -1268,10 +1353,16 @@ export default {
     const path = reqUrl.pathname;
 
     if (request.method === "GET" && path === "/health") {
-      let lastCron = null;
+      let lastCronPublic = null;
       if (env.KUPUR_PUSH_KV) {
         const st = await loadCronState(env.KUPUR_PUSH_KV);
-        lastCron = st.lastCron;
+        if (st.lastCron) {
+          lastCronPublic = {
+            ranAt: st.lastCron.ranAt || null,
+            batch: st.lastCron.batch || null,
+            newItems: Number(st.lastCron.newItems || 0),
+          };
+        }
       }
       return jsonResponse(request, {
         ok: true,
@@ -1284,7 +1375,7 @@ export default {
           aiConfigured: Boolean(env.AI || env.GEMINI_API_KEY),
         },
         vapidPublicKey: env.VAPID_PUBLIC_KEY || "",
-        lastCron,
+        lastCron: lastCronPublic,
       });
     }
 
@@ -1299,31 +1390,51 @@ export default {
     }
 
     if (request.method === "POST" && path === "/push/subscribe") {
+      const rl = checkRateLimit(request, "push_write", 20, 60);
+      if (!rl.allowed) {
+        return jsonResponse(request, { ok: false, error: "Çok fazla istek, lütfen bekleyin" }, 429, { "Retry-After": String(rl.retryAfter) });
+      }
       if (!env.KUPUR_PUSH_KV) {
         return jsonResponse(request, { ok: false, error: "Push KV deposu henüz yapılandırılmadı" }, 503);
       }
-      let body;
-      try {
-        body = await request.json();
-      } catch {
-        return jsonResponse(request, { ok: false, error: "Geçersiz JSON" }, 400);
+      const parsedBody = await readJsonLimited(request);
+      if (!parsedBody.ok) {
+        return jsonResponse(request, { ok: false, error: parsedBody.error }, parsedBody.status);
       }
+      const body = parsedBody.data;
 
       const kind = body.kind === "fcm" ? "fcm" : "webpush";
       const deviceId = String(body.deviceId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+      const deviceSecret = String(body.deviceSecret || "").trim().slice(0, 128);
       if (!deviceId) {
         return jsonResponse(request, { ok: false, error: "deviceId gerekli" }, 400);
       }
       if (kind === "fcm" && !String(body.fcmToken || "").trim()) {
         return jsonResponse(request, { ok: false, error: "fcmToken gerekli" }, 400);
       }
-      if (kind === "webpush" && (!body.subscription?.endpoint || !body.subscription?.keys?.p256dh || !body.subscription?.keys?.auth)) {
-        return jsonResponse(request, { ok: false, error: "Geçersiz PushSubscription" }, 400);
+      if (kind === "webpush") {
+        const ep = String(body.subscription?.endpoint || "");
+        if (!isAllowedPushEndpoint(ep) || !body.subscription?.keys?.p256dh || !body.subscription?.keys?.auth) {
+          return jsonResponse(request, { ok: false, error: "Geçersiz veya izin verilmeyen PushSubscription" }, 400);
+        }
+      }
+
+      const existingRaw = await env.KUPUR_PUSH_KV.get(`sub:${deviceId}`);
+      let existing = null;
+      if (existingRaw) {
+        try { existing = JSON.parse(existingRaw); } catch {}
+      }
+      const incomingHash = deviceSecret ? await sha256Hex(deviceSecret) : "";
+      if (existing && existing.secretHash) {
+        if (!incomingHash || incomingHash !== existing.secretHash) {
+          return jsonResponse(request, { ok: false, error: "Yetkisiz abonelik güncellemesi" }, 403);
+        }
       }
 
       const record = {
         id: deviceId,
         kind,
+        secretHash: existing?.secretHash || incomingHash || "",
         endpoint: kind === "webpush" ? String(body.subscription.endpoint) : "",
         keys: kind === "webpush" ? { p256dh: String(body.subscription.keys.p256dh), auth: String(body.subscription.keys.auth) } : null,
         fcmToken: kind === "fcm" ? String(body.fcmToken).trim() : "",
@@ -1340,36 +1451,65 @@ export default {
     }
 
     if (request.method === "POST" && path === "/push/unsubscribe") {
+      const rl = checkRateLimit(request, "push_write", 20, 60);
+      if (!rl.allowed) {
+        return jsonResponse(request, { ok: false, error: "Çok fazla istek" }, 429, { "Retry-After": String(rl.retryAfter) });
+      }
       if (!env.KUPUR_PUSH_KV) {
         return jsonResponse(request, { ok: true });
       }
-      try {
-        const body = await request.json();
-        const deviceId = String(body.deviceId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
-        if (deviceId) await env.KUPUR_PUSH_KV.delete(`sub:${deviceId}`);
-      } catch {
-        // ignore
+      const parsedBody = await readJsonLimited(request);
+      if (!parsedBody.ok) {
+        return jsonResponse(request, { ok: false, error: parsedBody.error }, parsedBody.status);
+      }
+      const body = parsedBody.data;
+      const deviceId = String(body.deviceId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+      const deviceSecret = String(body.deviceSecret || "").trim().slice(0, 128);
+      if (deviceId) {
+        const existingRaw = await env.KUPUR_PUSH_KV.get(`sub:${deviceId}`);
+        if (existingRaw) {
+          try {
+            const existing = JSON.parse(existingRaw);
+            if (existing.secretHash) {
+              const incomingHash = deviceSecret ? await sha256Hex(deviceSecret) : "";
+              if (!incomingHash || incomingHash !== existing.secretHash) {
+                return jsonResponse(request, { ok: false, error: "Yetkisiz işlem" }, 403);
+              }
+            }
+          } catch {}
+          await env.KUPUR_PUSH_KV.delete(`sub:${deviceId}`);
+        }
       }
       return jsonResponse(request, { ok: true });
     }
 
     if (request.method === "POST" && path === "/push/test") {
+      const rl = checkRateLimit(request, "push_test", 5, 60);
+      if (!rl.allowed) {
+        return jsonResponse(request, { ok: false, error: "Test limiti aşıldı, 1 dakika sonra deneyin" }, 429, { "Retry-After": String(rl.retryAfter) });
+      }
       if (!env.KUPUR_PUSH_KV) {
         return jsonResponse(request, { ok: false, error: "Push KV deposu yapılandırılmadı" }, 503);
       }
-      let body;
-      try {
-        body = await request.json();
-      } catch {
-        return jsonResponse(request, { ok: false, error: "Geçersiz JSON" }, 400);
+      const parsedBody = await readJsonLimited(request);
+      if (!parsedBody.ok) {
+        return jsonResponse(request, { ok: false, error: parsedBody.error }, parsedBody.status);
       }
+      const body = parsedBody.data;
       const deviceId = String(body.deviceId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+      const deviceSecret = String(body.deviceSecret || "").trim().slice(0, 128);
       const delaySec = Math.max(0, Math.min(10, Number(body.delaySec || 0)));
       const raw = deviceId ? await env.KUPUR_PUSH_KV.get(`sub:${deviceId}`) : null;
       if (!raw) {
         return jsonResponse(request, { ok: false, error: "Kayıtlı push aboneliği bulunamadı" }, 404);
       }
       const sub = JSON.parse(raw);
+      if (sub.secretHash) {
+        const incomingHash = deviceSecret ? await sha256Hex(deviceSecret) : "";
+        if (!incomingHash || incomingHash !== sub.secretHash) {
+          return jsonResponse(request, { ok: false, error: "Yetkisiz test isteği" }, 403);
+        }
+      }
       const testPayload = {
         title: "KÜPÜR · Gerçek Arka Plan Push Testi",
         body: "Sunucu bağlantısı doğrulandı! Uygulama kapalıyken seçili konularınız bu kanaldan anında ulaşacak.",
@@ -1394,6 +1534,10 @@ export default {
     }
 
     if (request.method === "GET" && path === "/article") {
+      const rl = checkRateLimit(request, "article", 40, 60);
+      if (!rl.allowed) {
+        return jsonResponse(request, { ok: false, error: "Çok fazla istek" }, 429, { "Retry-After": String(rl.retryAfter) });
+      }
       const target = reqUrl.searchParams.get("url") || "";
       const expectedTitle = (reqUrl.searchParams.get("title") || "").slice(0, 260);
       if (!isAllowedFeedUrl(target)) {
@@ -1410,6 +1554,14 @@ export default {
       return new Response("Method Not Allowed", { status: 405, headers: corsHeaders(request) });
     }
 
+    const rlProxy = checkRateLimit(request, "proxy", 180, 60);
+    if (!rlProxy.allowed) {
+      return new Response("Too Many Requests", {
+        status: 429,
+        headers: corsHeaders(request, { "Retry-After": String(rlProxy.retryAfter) }),
+      });
+    }
+
     // Strict Allowlisted RSS / Atom / Resmî Gazete Proxy: /?url=...
     const target = reqUrl.searchParams.get("url") || "";
     if (!isAllowedFeedUrl(target)) {
@@ -1420,15 +1572,18 @@ export default {
     }
 
     try {
-      const upstream = await fetch(target, {
-        redirect: "follow",
-        headers: {
-          "User-Agent": `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 KupurReader/${WORKER_VERSION}`,
-          "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8",
-          "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+      const upstream = await safeFetchAllowed(
+        target,
+        {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8",
+            "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+          },
+          cf: { cacheTtl: 300, cacheEverything: true },
         },
-        cf: { cacheTtl: 300, cacheEverything: true },
-      });
+        9000
+      );
 
       const body = await upstream.text();
       return new Response(body, {

@@ -14,12 +14,13 @@
   <a href="https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk"><img src="https://img.shields.io/badge/Android-KUPUR.apk%20%C4%B0ndir-256B41?logo=android&logoColor=white" alt="Android APK İndir" /></a>
   <a href="https://github.com/Efe-Ulas/kupur/actions/workflows/update-feeds.yml"><img src="https://github.com/Efe-Ulas/kupur/actions/workflows/update-feeds.yml/badge.svg" alt="Haber Akışı ve Pages Durumu" /></a>
   <a href="https://github.com/Efe-Ulas/kupur/actions/workflows/build-apk.yml"><img src="https://github.com/Efe-Ulas/kupur/actions/workflows/build-apk.yml/badge.svg" alt="Android APK Derleme Durumu" /></a>
+  <a href="https://github.com/Efe-Ulas/kupur/actions/workflows/security.yml"><img src="https://github.com/Efe-Ulas/kupur/actions/workflows/security.yml/badge.svg" alt="Güvenlik Denetimi" /></a>
   <a href="https://www.elyazmalari.com"><img src="https://img.shields.io/badge/Geli%C5%9Ftirici-El%20Yazmalar%C4%B1-A31D3B" alt="Geliştirici: El Yazmaları" /></a>
 </p>
 
 ---
 
-## Öne Çıkan Özellikler (`v2.1.0`)
+## Öne Çıkan Özellikler (`v2.1.1`)
 
 - **5 Sekme · 87 Doğrulanmış Canlı Kaynak**
   - **Sol / Sosyalist (25):** BirGün, Evrensel, soL Haber, Bianet, Sendika.Org, Artı Gerçek, 1+1 Express, Umut-Sen, Deniz İşçileri, Kadın İşçi, UİD-DER, DİSK, KESK, Polen Ekoloji, İklim Haber, PİRHA, 5Harfliler, Ayrıntı Dergi, Ekmek ve Gül, Çatlak Zemin, Marksist.org, Yeşil Gazete, Kaos GL, İlke TV (+ YouTube), Yeni Yaşam
@@ -66,7 +67,7 @@ KÜPÜR'ü **Android, iPhone/iPad, Windows ve macOS** cihazlarda hiçbir mağaza
 - **Sıfır Cron / Canlı Yenileme:** Web/PWA sürümü, aktif **Cloudflare Worker kenar proxy'si** (`cloudflare-worker/rss-proxy.js`, 5 dk kenar önbellekli) üzerinden tüm 87 kaynağı ve Resmî Gazete'yi doğrudan kullanıcının tarayıcısında canlı yeniler ve çevrimdışı önbellek sunar.
 
 ### 2. Android Yerel Uygulama (`KUPUR.apk` — Alternatif)
-- Doğrudan APK kurmak isteyen Android kullanıcıları için: [**KUPUR.apk (v2.1.0)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
+- Doğrudan APK kurmak isteyen Android kullanıcıları için: [**KUPUR.apk (v2.1.1)**](https://github.com/Efe-Ulas/kupur/releases/latest/download/KUPUR.apk)
 - Sunucu veya bilgisayar bağlantısı gerektirmez; 87 kaynaktan canlı haberleri, gerçek görselleri, çevirileri, Firebase FCM arka plan konu bildirimlerini ve ağdan bağımsız `female_3` seslendirmeyi doğrudan telefonda çalıştırır.
 
 ### 3. Windows Masaüstü (`KUPUR.exe` — Alternatif)
@@ -76,6 +77,11 @@ KÜPÜR'ü **Android, iPhone/iPad, Windows ve macOS** cihazlarda hiçbir mağaza
 ---
 
 ## Sürüm Geçmişi
+
+### `v2.1.1` — Güvenlik Sertleştirmesi (SSRF, Rate-Limit, CSP) & Otomatik CI Güvenlik Tarayıcıları
+- **Cloudflare Worker Güvenlik Sertleştirmesi (`rss-proxy.js`):** Web Push `endpoint` için resmi sağlayıcı beyaz listesi (`fcm.googleapis.com`, `web.push.apple.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`) ile SSRF engellendi; IP + uç nokta bazlı rate limiting, `16 KB` POST boyut limiti, cihaz başına SHA-256 `deviceSecret` abonelik sahipliği doğrulaması, açık yönlendirme (open-redirect) engelleyici `safeFetchAllowed()` ve `/health` dahili bilgi temizliği eklendi.
+- **PWA & Hosting Sertleştirmesi:** `kupur-web-pwa.zip` içindeki `.htaccess` dosyasına sıkı `Content-Security-Policy` (CSP), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy` ve `Permissions-Policy` eklendi; `index.html` içindeki satır içi `onload` kaldırıldı; `app.js`'teki güncelleme `window.open` çağrıları `safeHttpUrl(..., 'noopener,noreferrer')` ile kapatıldı.
+- **Otomatik Güvenlik Workflow'ları:** `.github/workflows/security.yml` (**Gitleaks**, **Semgrep**, **OSV-Scanner**, **CodeQL**, **Bandit** ve **35 birim/güvenlik testi**) + `.github/dependabot.yml` (GitHub Actions & Gradle) ve `build-apk.yml` en az yetki (`permissions: contents: read`) eklendi.
 
 ### `v2.1.0` — Birincil PWA Deneyimi, Ana Ekrana Ekle Rehberi & Yeni Yüksek Çözünürlüklü İkonlar
 - **Tam Teşekküllü PWA Paketi:** `manifest.webmanifest` içine `id`, `categories`, uygulama ikonu hızlı kısayolları (`Sol Mecra`, `Dünya`, `TÖP`, `Küpürlerim`), Android uyumlu güvenli kenar boşluklu `icon-maskable-512.png`, iOS `apple-touch-icon.png` (180×180) ve paylaşım kartı `og-card.png` (1200×630) eklendi.

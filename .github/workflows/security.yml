@@ -1,0 +1,118 @@
+name: Guvenlik ve Kod Kalitesi Denetimi
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-and-security-tests:
+    name: Birim ve Guvenlik Testleri
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python kurulumu
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python sozdizimi ve guvenlik birim testleri
+        run: |
+          python -m py_compile server.py fetcher.py archive_recovery.py tts_engine.py build_web_zip.py tests/test_kupur.py
+          python -m unittest discover -s tests -v
+
+  gitleaks-secret-scan:
+    name: Gitleaks Gizli Bilgi Taramasi
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir (tam gecmis)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks ile anahtar/token sizintisi tara
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  bandit-python-sast:
+    name: Bandit Python SAST
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python ve Bandit kurulumu
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Bandit yuksek/orta guvenlik taramasi
+        run: |
+          pip install --no-cache-dir bandit
+          bandit -r server.py fetcher.py archive_recovery.py tts_engine.py build_static.py build_web_zip.py kupur_bg_agent.py -ll -ii
+
+  semgrep-sast:
+    name: Semgrep OWASP & XSS/SSRF SAST
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python ve Semgrep kurulumu
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Semgrep statik guvenlik analizi
+        run: |
+          pip install --no-cache-dir semgrep
+          semgrep scan --config p/javascript --config p/python --config p/security-audit --severity ERROR --exclude android-app/app/src/main/assets --exclude public/data/feeds.json --error
+
+  osv-scanner:
+    name: OSV-Scanner Acik ve Bagimlilik Denetimi
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Google OSV-Scanner calistir
+        uses: google/osv-scanner-action/osv-scanner-action@v2
+        with:
+          scan-args: |-
+            --recursive
+            .
+
+  codeql-sast:
+    name: CodeQL SAST (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ 'javascript-typescript', 'python' ]
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: CodeQL baslat
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: CodeQL analizi tamamla
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"

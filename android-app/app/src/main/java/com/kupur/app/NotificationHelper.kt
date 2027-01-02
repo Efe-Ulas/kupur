@@ -242,6 +242,15 @@ object NotificationHelper {
         return created
     }
 
+    fun getOrCreateDeviceSecret(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = prefs.getString("device_secret", "") ?: ""
+        if (existing.isNotBlank()) return existing
+        val created = "${UUID.randomUUID().toString().replace("-", "")}${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        prefs.edit().putString("device_secret", created).apply()
+        return created
+    }
+
     /** Syncs FCM token + saved topic prefs directly to Cloudflare Worker KV using the single canonical deviceId. */
     fun syncFcmSubscriptionToWorker(context: Context, fcmTokenOverride: String = ""): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -258,9 +267,11 @@ object NotificationHelper {
         }
         val enabled = cfg.optBoolean("enabled", false)
         val deviceId = getOrCreateDeviceId(context)
+        val deviceSecret = getOrCreateDeviceSecret(context)
 
         val payload = JSONObject()
             .put("deviceId", deviceId)
+            .put("deviceSecret", deviceSecret)
             .put("kind", "fcm")
             .put("fcmToken", token)
             .put("enabled", enabled)
@@ -276,7 +287,7 @@ object NotificationHelper {
                 readTimeout = 10000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("User-Agent", "KupurAndroid/1.9.2")
+                setRequestProperty("User-Agent", "KupurAndroid/2.1.1")
             }
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode

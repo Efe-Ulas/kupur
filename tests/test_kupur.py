@@ -134,6 +134,39 @@ class TestWorkerAndCatalogIntegrity(unittest.TestCase):
         self.assertIn('"https://www.elyazmalari.com"', worker_js)
         self.assertIn('"https://elyazmalari.com"', worker_js)
 
+    def test_security_hardening_and_ci_workflows_present(self):
+        worker_js = (ROOT / "cloudflare-worker" / "rss-proxy.js").read_text(encoding="utf-8")
+        for sym in (
+            "isAllowedPushEndpoint",
+            "checkRateLimit",
+            "readJsonLimited",
+            "safeFetchAllowed",
+            "secretHash",
+            "X-Content-Type-Options",
+        ):
+            self.assertIn(sym, worker_js, f"Missing worker security guard: {sym}")
+
+        index_html = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("onload=", index_html, "Inline onload violates strict CSP script-src 'self'")
+
+        app_js = (ROOT / "public" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("getOrCreateDeviceSecret", app_js)
+        # Every window.open must enforce noopener,noreferrer
+        for m in re.finditer(r"window\.open\(([^\n]+)\)", app_js):
+            self.assertIn("noopener,noreferrer", m.group(1), f"Unsafe window.open: {m.group(0)}")
+
+        build_zip = (ROOT / "build_web_zip.py").read_text(encoding="utf-8")
+        self.assertIn("Content-Security-Policy", build_zip)
+        self.assertIn("X-Content-Type-Options", build_zip)
+        self.assertIn("Options -Indexes", build_zip)
+
+        sec_yml = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+        for tool in ("gitleaks", "bandit", "semgrep", "osv-scanner", "codeql", "unittest"):
+            self.assertIn(tool, sec_yml.lower())
+        self.assertTrue((ROOT / ".github" / "dependabot.yml").exists())
+        apk_yml = (ROOT / ".github" / "workflows" / "build-apk.yml").read_text(encoding="utf-8")
+        self.assertIn("permissions:", apk_yml)
+
     def test_worker_uses_single_cron_kv_key_and_per_batch_bootstrap(self):
         worker_js = (ROOT / "cloudflare-worker" / "rss-proxy.js").read_text(encoding="utf-8")
         self.assertIn('const CRON_STATE_KEY = "state:cron"', worker_js)

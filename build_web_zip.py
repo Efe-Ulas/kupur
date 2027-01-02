@@ -14,8 +14,9 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC_DIR = ROOT / "public"
 DEFAULT_OUT = ROOT / "kupur-web-pwa.zip"
 
-HTACCESS_CONTENT = """# KÜPÜR — Subdirectory-safe PWA & Apache/LiteSpeed rules
+HTACCESS_CONTENT = """# KÜPÜR — Subdirectory-safe PWA & Hardened Security Headers (Apache / LiteSpeed)
 DirectoryIndex index.html
+Options -Indexes
 
 <IfModule mod_mime.c>
   AddType application/manifest+json .webmanifest
@@ -23,6 +24,13 @@ DirectoryIndex index.html
 </IfModule>
 
 <IfModule mod_headers.c>
+  # Security hardening headers (XSS, clickjacking, MIME sniffing & referrer isolation)
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "no-referrer"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; media-src 'self' https: blob:; connect-src 'self' https://kupur-rss-proxy.efecanaz36.workers.dev https://translate.googleapis.com https://api.github.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+
   # Ensure Service Worker, manifest, and entry HTML always check for new releases
   <FilesMatch "^(sw\\.js|manifest\\.webmanifest|index\\.html)$">
     Header set Cache-Control "no-cache, must-revalidate"

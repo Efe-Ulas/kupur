@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kupur-v31';
+const CACHE_NAME = 'kupur-v32';
 const MEDIA_CACHE = 'kupur-media-v1';
 const ARTICLE_CACHE = 'kupur-articles-v1';
 const FONT_CACHE = 'kupur-fonts-v1';
@@ -9,7 +9,7 @@ const APP_SHELL = [
   './',
   './index.html',
   './css/app.css?v=18',
-  './js/app.js?v=30',
+  './js/app.js?v=31',
   './data/feeds.json',
   './data/stock_photos.json',
   './data/topics.json',

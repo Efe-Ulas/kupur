@@ -8,7 +8,7 @@
  * - Local live API + 24/7 static GitHub Pages compatibility
  */
 
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.1.1';
 // Canlı Cloudflare Worker RSS Edge Proxy + Arka Plan Push Sunucusu (0 GitHub Actions cron maliyeti)
 const WEB_RSS_PROXY = 'https://kupur-rss-proxy.efecanaz36.workers.dev';
 
@@ -32,6 +32,7 @@ const STORAGE = {
   webLiveCache: 'kupur.webLiveCache',
   offlineArticles: 'kupur.offlineArticles',
   deviceId: 'kupur.deviceId',
+  deviceSecret: 'kupur.deviceSecret',
   fcmToken: 'kupur.fcmToken',
   pwaInstallDismissedAt: 'kupur.pwaInstallDismissedAt',
 };
@@ -298,6 +299,32 @@ function getOrCreateDeviceId() {
     localStorage.setItem(STORAGE.deviceId, id);
   }
   return id;
+}
+
+function getOrCreateDeviceSecret() {
+  if (window.KupurAndroid && typeof window.KupurAndroid.getDeviceSecret === 'function') {
+    try {
+      const nativeSecret = String(window.KupurAndroid.getDeviceSecret() || '').trim();
+      if (nativeSecret) {
+        localStorage.setItem(STORAGE.deviceSecret, nativeSecret);
+        return nativeSecret;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  let sec = localStorage.getItem(STORAGE.deviceSecret) || '';
+  if (!sec) {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const arr = new Uint8Array(24);
+      crypto.getRandomValues(arr);
+      sec = Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+    } else {
+      sec = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+    }
+    localStorage.setItem(STORAGE.deviceSecret, sec);
+  }
+  return sec;
 }
 
 async function canonicalArticleId(sourceId, link) {
@@ -1547,6 +1574,7 @@ async function syncPushSubscriptionToWorker(payload = null) {
   if (!WEB_RSS_PROXY) return false;
   const prefs = payload || buildAlertPrefsPayload();
   const deviceId = getOrCreateDeviceId();
+  const deviceSecret = getOrCreateDeviceSecret();
 
   // 1. Android APK: Kotlin NotificationHelper.syncFcmSubscriptionToWorker() owns the single FCM KV subscription
   if (state.mode === 'android') {
@@ -1573,7 +1601,7 @@ async function syncPushSubscriptionToWorker(payload = null) {
       fetch(`${WEB_RSS_PROXY}/push/unsubscribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceId }),
+        body: JSON.stringify({ deviceId, deviceSecret }),
       }).catch(() => {});
       return false;
     }
@@ -1599,6 +1627,7 @@ async function syncPushSubscriptionToWorker(payload = null) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           deviceId,
+          deviceSecret,
           kind: 'webpush',
           subscription: subJson,
           ...prefs,
@@ -2916,10 +2945,10 @@ async function performAppUpdate() {
         if (btn) btn.classList.add('hidden');
       } else {
         showToast(data.error || 'Otomatik güncelleme başarısız, sürüm sayfası açılıyor...');
-        window.open(info.releaseUrl || 'https://github.com/Efe-Ulas/kupur/releases/latest', '_blank');
+        window.open(safeHttpUrl(info.releaseUrl || 'https://github.com/Efe-Ulas/kupur/releases/latest'), '_blank', 'noopener,noreferrer');
       }
     } catch {
-      window.open(info.releaseUrl || 'https://github.com/Efe-Ulas/kupur/releases/latest', '_blank');
+      window.open(safeHttpUrl(info.releaseUrl || 'https://github.com/Efe-Ulas/kupur/releases/latest'), '_blank', 'noopener,noreferrer');
     } finally {
       if (btn) {
         btn.disabled = false;
@@ -2928,7 +2957,7 @@ async function performAppUpdate() {
     }
     return;
   }
-  window.open(info.releaseUrl || 'https://github.com/Efe-Ulas/kupur/releases/latest', '_blank');
+  window.open(safeHttpUrl(info.releaseUrl || 'https://github.com/Efe-Ulas/kupur/releases/latest'), '_blank', 'noopener,noreferrer');
 }
 
 function syncAiSettingsUi() {
@@ -4583,7 +4612,7 @@ function bindEvents() {
         const res = await fetch(`${WEB_RSS_PROXY}/push/test`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ deviceId: getOrCreateDeviceId(), delaySec: 5 }),
+          body: JSON.stringify({ deviceId: getOrCreateDeviceId(), deviceSecret: getOrCreateDeviceSecret(), delaySec: 5 }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.ok) {
